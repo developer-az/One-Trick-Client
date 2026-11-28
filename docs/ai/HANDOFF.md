@@ -300,3 +300,12 @@ The three suites that failed on clean test.18 are fixed; `npm run verify:release
 - New `verify:live-hud` (in `verify:release`): mounts the real OverlayApp with the production slot and migrated settings; ranked, fresh-install, Mayhem roll and opt-out cases. Fails on the old renderer.
 - New `scripts/smoke-mayhem-e2e.mjs` (manual, Windows, needs the screen on): mock Live Client `--mode mayhem` (KIWI/Map12), a compiled stand-in `League of Legends.exe` showing a labelled roll fullscreen, the packaged app over CDP. Run 1: roll read and shown in 2.6 s, no key press. Found: a roll left in `mayhem-owned.json` by a killed process showed as the next match's panel; `beginMatch` now clears it.
 - Not proven: panel clear after the pick in the smoke (display went off on this PC, captures black). Not checked in a real game.
+
+## 2026-11-28 - Release naming: betas replace per-patch test builds
+
+Anthony's decision: no more `1.7.1-test.N` pre-release per small patch.
+- Pre-releases are **betas of the next stable version**: version `1.8.0-beta.N`, git tag `1.8.0-beta.N` (no `v` prefix: `v*` tags run the stable release workflow), title "One Trick 1.8.0 Beta N", published with `--prerelease`.
+- A new beta is cut only for a **batch of changes** worth a real-game test, not for each fix. Small fixes collect on the branch until the next beta.
+- Stable releases keep `vX.Y.Z` tags via `.github/workflows/release.yml`. When betas are accepted in real games, 1.8.0 ships as `v1.8.0`.
+- `package.json` carries the beta version, so the source and the zip agree.
+- 1.8.0-beta.1 = everything from the 1.7.1-test.19..38 builds (native overlay, Mayhem card reader, live builds, Riot identity, HUD skin) plus the 2026-11-28 HUD/Mayhem fixes above.
