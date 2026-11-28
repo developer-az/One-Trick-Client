@@ -1127,7 +1127,7 @@ export const OverlayApp: React.FC = () => {
     const sumsHasRows = sumsModuleOn && (state.enemyBotSummoners?.length ?? 0) > 0;
     return (
       sumsHasRows ||
-      (hudModules.frames && slotHasModule('frames')) ||
+      hudModules.frames ||
       (!inAram && hudModules.gank && !!gankStatus && slotHasModule('gank')) ||
       (!inAram && mismatch && slotHasModule('gank')) ||
       (!mayhemPanelActive && hudModules.vision && !!wardStatus && slotHasModule('vision')) ||
@@ -1680,7 +1680,9 @@ export const OverlayApp: React.FC = () => {
       <ChromeGameHud
         hudScale={Number.isFinite(hudScale) ? hudScale : 20}
         mapScale={Number.isFinite(mapScale) ? mapScale : 33}
-        enabled={showFrames && (alignMode || slotHasModule('frames'))}
+        // Not slot-gated: the locked slot never lists frames (lockedSlotIds), so
+        // gating on it kept the game HUD frame off in every real match.
+        enabled={showFrames}
         chromeColor={chromeColor}
         calibration={calibration}
         showGuides={alignMode}

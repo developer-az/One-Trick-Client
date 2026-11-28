@@ -16,7 +16,7 @@ export const DEFAULT_HUD_MODULES: HudModules = {
   buy: true,
   action: true,
   mayhem: true,
-  frames: false,
+  frames: true,
 };
 
 export const HUD_MODULE_LABELS: Record<HudModuleId, string> = {
@@ -41,8 +41,8 @@ export function normalizeHudModules(value: unknown): HudModules {
 /** Marker in overlay-settings.json proving the Mayhem defaults migration ran. */
 export const MAYHEM_DEFAULTS_MIGRATION_KEY = 'mayhemDefaultsMigrated';
 
-/** Flip only the mayhem element's `visible`; every other element is returned as-is. */
-function withMayhemVisible(layout: unknown): unknown {
+/** Flip only one module element's `visible`; every other element is returned as-is. */
+function withModuleVisible(layout: unknown, id: HudModuleId): unknown {
   if (!layout || typeof layout !== 'object') return layout;
   const raw = layout as { elements?: unknown };
   if (!Array.isArray(raw.elements)) return layout;
@@ -50,7 +50,7 @@ function withMayhemVisible(layout: unknown): unknown {
   const elements = raw.elements.map((el) => {
     if (!el || typeof el !== 'object') return el;
     const row = el as Record<string, unknown>;
-    if (row.id !== 'mayhem' || row.visible === true) return el;
+    if (row.id !== id || row.visible === true) return el;
     changed = true;
     return { ...row, visible: true };
   });
@@ -66,18 +66,40 @@ function withMayhemVisible(layout: unknown): unknown {
 export function migrateMayhemDefaults<T extends Record<string, unknown>>(
   settings: T
 ): { settings: T; migrated: boolean } {
-  if (settings[MAYHEM_DEFAULTS_MIGRATION_KEY] === true) return { settings, migrated: false };
+  return migrateModuleOn(settings, 'mayhem', MAYHEM_DEFAULTS_MIGRATION_KEY);
+}
+
+/** Marker in overlay-settings.json proving the game-HUD frame default migration ran. */
+export const FRAMES_DEFAULT_MIGRATION_KEY = 'framesDefaultMigrated';
+
+/**
+ * Same one-time flip for the game HUD frame (bottom-centre skin + minimap
+ * frame). It shipped off, and live matches never drew it even when on, so a
+ * stored `frames: false` without the marker is the old default, not a choice.
+ */
+export function migrateFramesDefault<T extends Record<string, unknown>>(
+  settings: T
+): { settings: T; migrated: boolean } {
+  return migrateModuleOn(settings, 'frames', FRAMES_DEFAULT_MIGRATION_KEY);
+}
+
+function migrateModuleOn<T extends Record<string, unknown>>(
+  settings: T,
+  id: HudModuleId,
+  marker: string
+): { settings: T; migrated: boolean } {
+  if (settings[marker] === true) return { settings, migrated: false };
   const modules =
     settings.hudModules && typeof settings.hudModules === 'object'
       ? { ...(settings.hudModules as Record<string, unknown>) }
       : {};
-  modules.mayhem = true;
+  modules[id] = true;
   return {
     settings: {
       ...settings,
       hudModules: modules,
-      hudLayout: withMayhemVisible(settings.hudLayout),
-      [MAYHEM_DEFAULTS_MIGRATION_KEY]: true,
+      hudLayout: withModuleVisible(settings.hudLayout, id),
+      [marker]: true,
     } as unknown as T,
     migrated: true,
   };

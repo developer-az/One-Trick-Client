@@ -2572,6 +2572,10 @@ function beginMatch(live?: LiveClientAllGameData | null): void {
     lastMatchEndReason = null;
     playMomentSnapshot = null;
     lastSentOverlayPayload = null;
+    // A roll left on disk by a process that died mid-match is merged into every
+    // payload until the first Mayhem poll clears it, so it showed as this
+    // match's augment panel. ChampSelect clears it too, but the app may start later.
+    resetMayhemMatchState();
     // New match: drop the State Service's event cursor with it. Live Client
     // EventIDs restart at 0 every game, so a stale cursor would swallow the
     // first events of this one.

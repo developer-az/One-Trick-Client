@@ -65,7 +65,7 @@ function clampOpacity(value: number): number {
 function moduleElement(id: HudModuleId, partial: Partial<HudElement>): HudElement {
   return {
     id,
-    visible: partial.visible ?? id !== 'frames',
+    visible: partial.visible ?? true,
     x: clamp01(partial.x ?? 0.02),
     y: clamp01(partial.y ?? 0.08),
     scale: clampScale(partial.scale ?? 1),
@@ -85,7 +85,7 @@ export function dualRailLayout(): HudLayout {
       moduleElement('buy', { x: 0.982, y: 0.42, visible: true, anchor: 'tr' }),
       moduleElement('action', { x: 0.982, y: 0.54, visible: true, anchor: 'tr' }),
       moduleElement('mayhem', { x: 0.982, y: 0.26, visible: true, anchor: 'tr' }),
-      moduleElement('frames', { x: 0.5, y: 0.82, visible: false, anchor: 'center' }),
+      moduleElement('frames', { x: 0.5, y: 0.82, visible: true, anchor: 'center' }),
     ],
     stickers: [],
   };
@@ -100,7 +100,7 @@ export function compactRightLayout(): HudLayout {
       moduleElement('vision', { x: 0.982, y: 0.42, visible: true, anchor: 'tr' }),
       moduleElement('buy', { x: 0.982, y: 0.56, visible: true, anchor: 'tr' }),
       moduleElement('action', { x: 0.982, y: 0.68, visible: true, anchor: 'tr' }),
-      moduleElement('frames', { x: 0.5, y: 0.82, visible: false, anchor: 'center' }),
+      moduleElement('frames', { x: 0.5, y: 0.82, visible: true, anchor: 'center' }),
     ],
     stickers: [],
   };
@@ -179,6 +179,37 @@ export function normalizeHudLayout(value: unknown): HudLayout {
     elements,
     stickers,
   };
+}
+
+/**
+ * Module and sticker ids the single locked overlay window paints. The main
+ * process sends this as the slot; verify:live-hud imports it so the test sees
+ * the slot production sends. `frames` is not a positioned widget and never
+ * appears here: the page draws the game HUD frame from `hudModules.frames`.
+ */
+export function lockedSlotIds(
+  layout: unknown,
+  modules: HudModules
+): { moduleIds: string[]; stickerIds: string[] } {
+  const raw =
+    layout && typeof layout === 'object'
+      ? (layout as { elements?: Array<{ id?: string; visible?: boolean }>; stickers?: Array<{ id?: string }> })
+      : null;
+  // Mayhem's default visibility is the shared module default, so the two cannot drift apart.
+  const defaults = ['sums', 'gank', 'vision', 'buy', 'action'].map((id) => ({ id, visible: true }));
+  const elements = Array.isArray(raw?.elements) && raw.elements.length ? [...raw.elements] : defaults;
+  if (!elements.some((el) => el?.id === 'mayhem')) {
+    elements.push({ id: 'mayhem', visible: DEFAULT_HUD_MODULES.mayhem });
+  }
+  const moduleIds: string[] = [];
+  for (const el of elements) {
+    if (!el?.id || el.id === 'frames') continue;
+    if (!HUD_MODULE_IDS.includes(el.id as HudModuleId)) continue;
+    if (modules[el.id as HudModuleId] === false || el.visible === false) continue;
+    moduleIds.push(el.id);
+  }
+  const stickerIds = (raw?.stickers || []).map((s) => s?.id).filter((id): id is string => !!id);
+  return { moduleIds, stickerIds };
 }
 
 export function layoutToHudModules(layout: HudLayout): HudModules {

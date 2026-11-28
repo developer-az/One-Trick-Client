@@ -291,3 +291,12 @@ The three suites that failed on clean test.18 are fixed; `npm run verify:release
 - New erify:match-loading-clock: GameStart with no match / frozen clock / sub-threshold clock stays loading; GameStart mid-match, with an advancing clock, and just after clock start are live; InProgress, Reconnect, Lobby and null-phase behaviour pinned unchanged. Wired into erify:release. erify:release exits 0.
 - **Not confirmed in a live game on this machine** (no ranked capture here). Acceptance for the user: one ranked game to about 5 minutes with no blank.
 - Release 	est-overlay-clock-37 (1.7.1-test.37, native backend) is the **latest** release; 49 old test/beta releases and their tags were deleted, leaving the 21 stable versions plus this build.
+
+## 2026-11-28 - test.38: the bottom-centre HUD finally draws in a match; Mayhem e2e smoke
+
+- Goals and acceptance tests: `docs/ai/GOALS-mayhem-ranked-hud.md` (written before the change).
+- Root cause of "no bottom-centre HUD in ranked": `OverlayApp` drew `ChromeGameHud` only when the slot listed `frames`. In locked mode (every real match) the slot comes from the layout and has never listed `frames`, so the test.32 skin and the minimap frame never drew in a match, even with Frames on. Every harness hand-wrote a slot containing `frames`. Fix: gate on the module only. The slot builder moved to `lockedSlotIds` (src/overlay/hudLayout.ts) so tests use the production slot.
+- Frames now default on (module map and layouts). `migrateFramesDefault` flips an unmarked store once (`framesDefaultMigrated`), like the Mayhem migration; a later "off" sticks.
+- New `verify:live-hud` (in `verify:release`): mounts the real OverlayApp with the production slot and migrated settings; ranked, fresh-install, Mayhem roll and opt-out cases. Fails on the old renderer.
+- New `scripts/smoke-mayhem-e2e.mjs` (manual, Windows, needs the screen on): mock Live Client `--mode mayhem` (KIWI/Map12), a compiled stand-in `League of Legends.exe` showing a labelled roll fullscreen, the packaged app over CDP. Run 1: roll read and shown in 2.6 s, no key press. Found: a roll left in `mayhem-owned.json` by a killed process showed as the next match's panel; `beginMatch` now clears it.
+- Not proven: panel clear after the pick in the smoke (display went off on this PC, captures black). Not checked in a real game.

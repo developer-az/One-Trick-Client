@@ -132,8 +132,10 @@ ok(HUD_TSX.includes("import './game-hud-skin.css'"), 'stylesheet imported by Chr
 console.log('--- 4. wiring ---');
 const APP = read('src/overlay/OverlayApp.tsx');
 ok(APP.includes('const showFrames = alignMode || (hudModules.frames && !compactPanel);'), 'OverlayApp showFrames gate unchanged');
-ok(APP.includes("enabled={showFrames && (alignMode || slotHasModule('frames'))}"), 'ChromeGameHud enabled gate unchanged');
-ok(DEFAULT_HUD_MODULES.frames === false, 'frames module stays off by default');
+// The locked slot never lists frames (lockedSlotIds), so a slot gate kept the skin off in every real match.
+ok(APP.includes("enabled={showFrames}"), 'ChromeGameHud is gated by the frames module, not the slot');
+ok(!APP.includes("slotHasModule('frames')"), 'no slot gate on frames anywhere in OverlayApp');
+ok(DEFAULT_HUD_MODULES.frames === true, 'frames module is on by default');
 ok(/frames:\s*\{[^}]*Game HUD \+ minimap frame\/skin/.test(read('src/app/views/OverlayView.tsx')), 'Frames hint describes the game HUD skin');
 const pkg = JSON.parse(read('package.json'));
 ok(pkg.scripts['verify:game-hud-skin'] === 'npx --yes tsx verify_game_hud_skin.ts', 'verify:game-hud-skin script exists');

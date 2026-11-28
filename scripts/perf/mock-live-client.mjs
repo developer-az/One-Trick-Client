@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 function parseArgs(argv) {
-  const o = { port: 2999, startTime: 300, speed: 1, duration: 0, out: './perf-mock-report.json', cert: '', key: '' };
+  const o = { port: 2999, startTime: 300, speed: 1, duration: 0, out: './perf-mock-report.json', cert: '', key: '', mode: 'classic' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--port') o.port = Number(next());
@@ -16,6 +16,7 @@ function parseArgs(argv) {
     else if (a === '--out') o.out = next();
     else if (a === '--cert') o.cert = next();
     else if (a === '--key') o.key = next();
+    else if (a === '--mode') o.mode = next();
   }
   return o;
 }
@@ -248,7 +249,11 @@ function eventsUpTo(t) {
   return ev.map((e, i) => ({ EventID: i + 1, ...e }));
 }
 
-const gameData = (t) => ({ gameMode: 'CLASSIC', gameTime: t, mapName: 'Map11', mapNumber: 11, mapTerrain: 'Default' });
+// --mode mayhem: what the Live Client reports for ARAM Mayhem (KIWI on Howling Abyss).
+const gameData = (t) =>
+  args.mode === 'mayhem'
+    ? { gameMode: 'KIWI', gameTime: t, mapName: 'Map12', mapNumber: 12, mapTerrain: 'Default' }
+    : { gameMode: 'CLASSIC', gameTime: t, mapName: 'Map11', mapNumber: 11, mapTerrain: 'Default' };
 
 function handle(p, url) {
   const t = gameSeconds(), tn = tally(t), players = ROSTER.map((_, i) => player(i, t, tn));

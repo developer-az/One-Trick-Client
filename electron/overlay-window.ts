@@ -22,12 +22,14 @@ import {
 import {
     DEFAULT_HUD_MODULES,
     HUD_MODULE_IDS,
+    FRAMES_DEFAULT_MIGRATION_KEY,
     MAYHEM_DEFAULTS_MIGRATION_KEY,
+    migrateFramesDefault,
     migrateMayhemDefaults,
     normalizeHudModules,
-    type HudModuleId,
     type HudModules,
 } from '../src/overlay/hudModules';
+import { lockedSlotIds } from '../src/overlay/hudLayout';
 
 export type { HudModuleId, HudModules } from '../src/overlay/hudModules';
 
@@ -674,77 +676,6 @@ export function getOverlayWindow(): BrowserWindow | null {
     return overlayWindows()[0] || null;
 }
 
-function widgetsFromSettings(): Array<{
-    id: string;
-    kind: 'module' | 'sticker';
-    xNorm: number;
-    yNorm: number;
-    scale?: number;
-    anchor?: string;
-}> {
-    const raw = hudLayout && typeof hudLayout === 'object' ? (hudLayout as {
-        elements?: Array<{ id?: string; visible?: boolean; x?: number; y?: number; scale?: number; anchor?: string }>;
-        stickers?: Array<{ id?: string; x?: number; y?: number; scale?: number }>;
-    }) : null;
-    // Mayhem's place in the rail is fixed; its default visibility is the
-    // shared module default, so the two cannot drift apart.
-    const mayhemDefault = {
-        id: 'mayhem',
-        visible: DEFAULT_HUD_MODULES.mayhem,
-        x: 0.982,
-        y: 0.26,
-        scale: 1,
-        anchor: 'tr',
-    };
-    const defaults = [
-        { id: 'sums', visible: true, x: 0.018, y: 0.078, scale: 1, anchor: 'tl' },
-        { id: 'gank', visible: true, x: 0.982, y: 0.078, scale: 1, anchor: 'tr' },
-        { id: 'vision', visible: true, x: 0.982, y: 0.26, scale: 1, anchor: 'tr' },
-        { id: 'buy', visible: true, x: 0.982, y: 0.42, scale: 1, anchor: 'tr' },
-        { id: 'action', visible: true, x: 0.982, y: 0.54, scale: 1, anchor: 'tr' },
-        mayhemDefault,
-    ];
-    const elements = Array.isArray(raw?.elements) && raw.elements.length ? [...raw.elements] : defaults;
-    if (!elements.some((el) => el?.id === 'mayhem')) {
-        elements.push({ ...mayhemDefault });
-    }
-    const widgets: Array<{
-        id: string;
-        kind: 'module' | 'sticker';
-        xNorm: number;
-        yNorm: number;
-        scale?: number;
-        anchor?: string;
-    }> = [];
-    for (const el of elements) {
-        if (!el?.id || el.id === 'frames') continue;
-        const allowed = HUD_MODULE_IDS.includes(el.id as HudModuleId);
-        if (!allowed) continue;
-        const moduleOn = hudModules[el.id as HudModuleId] !== false && el.visible !== false;
-        if (!moduleOn) continue;
-        widgets.push({
-            id: el.id,
-            kind: 'module',
-            xNorm: Number.isFinite(el.x) ? Number(el.x) : 0,
-            yNorm: Number.isFinite(el.y) ? Number(el.y) : 0,
-            scale: typeof el.scale === 'number' ? el.scale : 1,
-            anchor: el.anchor,
-        });
-    }
-    for (const sticker of raw?.stickers || []) {
-        if (!sticker?.id) continue;
-        widgets.push({
-            id: sticker.id,
-            kind: 'sticker',
-            xNorm: Number.isFinite(sticker.x) ? Number(sticker.x) : 0,
-            yNorm: Number.isFinite(sticker.y) ? Number(sticker.y) : 0,
-            scale: typeof sticker.scale === 'number' ? sticker.scale : 1,
-            anchor: 'tl',
-        });
-    }
-    return widgets;
-}
-
 /** The display the overlay lives on. Window placement and slot metadata must agree on it. */
 function overlayDisplay(): Electron.Display {
     if (overlayWin && !overlayWin.isDestroyed()) {
@@ -853,10 +784,20 @@ function loadSettings(): void {
         // what the user saved (turning it off sticks). Once this process has
         // settled the default, a disk re-read must not run the flip again.
         decision = decideSettingsLoad(wasSettled, settings);
-        const migration = decision.migrate
+        const mayhemMigration = decision.migrate
             ? migrateMayhemDefaults(settings)
             : { settings, migrated: false };
-        if (decision.write && migration.migrated) migratedSettings = migration.settings;
+        // Same first-settle rule for the game HUD frame, under its own marker.
+        const framesMigration = wasSettled
+            ? { settings: mayhemMigration.settings, migrated: false }
+            : migrateFramesDefault(mayhemMigration.settings);
+        const migration = {
+            settings: framesMigration.settings,
+            migrated: mayhemMigration.migrated || framesMigration.migrated,
+        };
+        if ((decision.write || framesMigration.migrated) && migration.migrated) {
+            migratedSettings = migration.settings;
+        }
         // Only override with saved values if user explicitly tuned after import
         // (preferLeagueCfg false). Default: keep League cfg values.
         if (settings.preferLeagueCfg === false) {
@@ -913,8 +854,7 @@ function loadSettings(): void {
         // Written synchronously: a fire-and-forget write could interleave with
         // the debounced saveSettings() below and leave disk unmarked, which the
         // next createOverlayWindow() would migrate all over again.
-        const write =
-            decision.write && migratedSettings ? writeMigratedMayhemSettings(migratedSettings) : null;
+        const write = migratedSettings ? writeMigratedMayhemSettings(migratedSettings) : null;
         overlayLog('settings-migrated', {
             migrated: Boolean(migratedSettings),
             persisted: write ? write.persisted : null,
@@ -950,7 +890,9 @@ function writeSettingsNow(preferLeagueCfg: boolean): void {
                 hudSkin,
                 overlayBackend: backend,
                 preferLeagueCfg,
-                ...(mayhemDefaultsMigrated ? { mayhemDefaultsMigrated: true } : {}),
+                ...(mayhemDefaultsMigrated
+                    ? { mayhemDefaultsMigrated: true, [FRAMES_DEFAULT_MIGRATION_KEY]: true }
+                    : {}),
             }),
             'utf8'
         ).catch((error) => console.warn('[overlay] Failed to save settings:', error));
@@ -1792,21 +1734,13 @@ export interface OverlaySlot {
  * The one slot the single overlay window renders. Locked mode covers the
  * whole display: the page lays every module out in display coordinates and
  * the window is the display, so the origin is (0, 0) and the module set is
- * the union the per-cluster windows used to split between them (frames
- * excluded — widgetsFromSettings never clusters it, and the page gates the
- * guides on align mode). Compact/align keep their single pseudo-slot.
+ * the union the per-cluster windows used to split between them (lockedSlotIds;
+ * frames is never in it - the page draws the game HUD frame from hudModules).
+ * Compact/align keep their single pseudo-slot.
  */
 function currentSlot(): OverlaySlot {
     if (clickThrough && !alignMode) {
-        const widgets = widgetsFromSettings();
-        return {
-            id: 'slot-0',
-            originX: 0,
-            originY: 0,
-            moduleIds: widgets.filter((w) => w.kind === 'module').map((w) => w.id),
-            stickerIds: widgets.filter((w) => w.kind === 'sticker').map((w) => w.id),
-            mode: 'locked',
-        };
+        return { id: 'slot-0', originX: 0, originY: 0, ...lockedSlotIds(hudLayout, hudModules), mode: 'locked' };
     }
     return {
         id: alignMode ? 'align' : 'compact',
