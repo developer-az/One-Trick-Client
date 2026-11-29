@@ -187,6 +187,7 @@ const RAIL_PANEL_SIZE = {
 const DEFAULT_GANK_ANCHOR = { x: 0.835, y: 0.078, scale: 1, opacity: 1, anchor: 'tr' as const };
 const DEFAULT_VISION_ANCHOR = { x: 0.835, y: 0.26, scale: 1, opacity: 1, anchor: 'tr' as const };
 const DEFAULT_ACTION_ANCHOR = { x: 0.835, y: 0.54, scale: 1, opacity: 1, anchor: 'tr' as const };
+const STACKED_BUY_STYLE = { ...RAIL_PANEL_SIZE, marginTop: 6, marginLeft: 'auto' } as const;
 const DEFAULT_BUY_ANCHOR = { x: 0.835, y: 0.42, scale: 1, opacity: 1, anchor: 'tr' as const };
 
 const GankRailPanel = React.memo(function GankRailPanel({
@@ -240,12 +241,15 @@ const ActionRailPanel = React.memo(function ActionRailPanel({
 const BuyRailPanel = React.memo(function BuyRailPanel({
   row,
   style,
+  stacked = false,
 }: {
   row: React.ReactNode;
   style: React.CSSProperties;
+  /** Inside an already-scaled column (under the augment panel): no second scale. */
+  stacked?: boolean;
 }) {
   return (
-    <div className="hud-overlay-scale hud-overlay-scale--right" style={style}>
+    <div className={stacked ? undefined : 'hud-overlay-scale hud-overlay-scale--right'} style={style}>
       <OverlayChromePanel>
         <div className="relative z-10 px-2 py-1.5 min-w-0">{row}</div>
       </OverlayChromePanel>
@@ -1800,7 +1804,7 @@ export const OverlayApp: React.FC = () => {
             <ActionRailPanel line={actionLine} style={actionStyle} />
           )}
 
-          {showBuy && slotHasModule('buy') && (
+          {showBuy && slotHasModule('buy') && !showMayhem && (
             <BuyRailPanel row={buyRow} style={buyStyle} />
           )}
 
@@ -1825,6 +1829,11 @@ export const OverlayApp: React.FC = () => {
                 />
               </div>
             </OverlayChromePanel>
+            {/* The items rail stacks under the augment panel instead of sitting
+                at its own anchor, where the taller panel covered it. */}
+            {showBuy && slotHasModule('buy') && (
+              <BuyRailPanel row={buyRow} style={STACKED_BUY_STYLE} stacked />
+            )}
           </div>
           )}
 

@@ -17,6 +17,7 @@ class FakeLeague : Form
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
 
     // A process started from a background shell may not take the foreground
     // (focus-stealing prevention); a synthetic Alt tap lifts that lock, so the
@@ -32,6 +33,8 @@ class FakeLeague : Form
     FakeLeague(string image, string controlPath, int timeoutSec)
     {
         control = controlPath;
+        // Keep the display on while the stand-in runs: an idle display-off makes every capture black.
+        SetThreadExecutionState(0x80000002u);
         Text = "League of Legends (TM) Client";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;

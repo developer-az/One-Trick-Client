@@ -612,6 +612,10 @@ export async function detectMayhemOffers(
         blackFrame: parsed.blackFrame,
         foreground,
         fallback: parsed.fallback,
+        // After a pick the screen still has text, so this is the path the
+        // "cards gone" frame takes: without these the pick was never counted.
+        cardsVisible: parsed.cardsVisible,
+        cursor: baseFields.cursor,
       },
       owner,
       decision

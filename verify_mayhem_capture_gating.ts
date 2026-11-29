@@ -569,6 +569,65 @@ async function ownerSeam(): Promise<void> {
   const own = await runScript(true, 9_100_000);
   ok(own.counted === 1, `the same sequence with owner=true counts one pick (${own.counted})`);
 
+  // Regression (2026-11-29, found by scripts/smoke-mayhem-e2e.mjs on the built
+  // app): after a real pick the screen still has text (gold, timers, chat), so
+  // the read goes through the classified path, not the empty-frame one. That
+  // path dropped `cardsVisible` and `cursor`, so the pixel "cards gone" proof
+  // never reached the counter: the panel cleared but the pick was never
+  // counted and the clicked augment never recorded.
+  {
+    resetMayhemOcrCache();
+    const hudTextAfterPick = () =>
+      detectMayhemOffers(augments, 0, {
+        minMatches: 2,
+        mayhemMatch: true,
+        readScreen: async () => ({
+          parsed: {
+            text: 'Gold 1250\nLevel 3',
+            lines: [
+              { text: 'Gold 1250', rect: { x: 0.45, y: 0.9, w: 0.06, h: 0.02 } },
+              { text: 'Level 3', rect: { x: 0.2, y: 0.3, w: 0.05, h: 0.02 } },
+            ],
+            target: { pid: 4242, exe: 'League of Legends', foreground: true },
+            blackFrame: false,
+            language: 'en-US',
+            noTarget: false,
+            fallback: false,
+            cardsVisible: false,
+            cursor: { x: 0.5, y: 0.45 },
+          },
+          owner: true,
+        }),
+      });
+    const after = await hudTextAfterPick();
+    ok(after.fresh && after.decision === 'unverified', 'a post-pick frame with HUD text is a fresh unverified read');
+    ok(after.cardsVisible === false, `it keeps the pixel gate's cardsVisible=false (${after.cardsVisible})`);
+    ok(!!after.cursor && after.cursor.x === 0.5, `it keeps the cursor that names the clicked card (${JSON.stringify(after.cursor)})`);
+
+    resetMayhemOcrCache();
+    let s = createMayhemMonitorState();
+    let picks = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const read = i < 2
+        ? await detectMayhemOffers(augments, 0, {
+            minMatches: 2, mayhemMatch: true,
+            readScreen: async () => ({
+              parsed: {
+                ...boxedOffers(THREE_TITLES),
+                target: { pid: 4242, exe: 'League of Legends', foreground: true },
+                blackFrame: false, language: null, noTarget: false, fallback: false, cardsVisible: true,
+              },
+              owner: true,
+            }),
+          })
+        : await hudTextAfterPick();
+      const result = await runMayhemMonitorScan(s, input(MAYHEM, 9_300_000 + i * 1_000), async () => read);
+      s = result.state;
+      picks += result.counted;
+    }
+    ok(picks === 1, `two offer frames then two post-pick HUD-text frames count one pick (${picks})`);
+  }
+
   // The production empty read itself is a genuine empty scan: fresh + valid,
   // no ids at all, no refusal. This is the field the monitor was never getting.
   {

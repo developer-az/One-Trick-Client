@@ -309,3 +309,11 @@ Anthony's decision: no more `1.7.1-test.N` pre-release per small patch.
 - Stable releases keep `vX.Y.Z` tags via `.github/workflows/release.yml`. When betas are accepted in real games, 1.8.0 ships as `v1.8.0`.
 - `package.json` carries the beta version, so the source and the zip agree.
 - 1.8.0-beta.1 = everything from the 1.7.1-test.19..38 builds (native overlay, Mayhem card reader, live builds, Riot identity, HUD skin) plus the 2026-11-28 HUD/Mayhem fixes above.
+
+## 2026-11-29 - Screenshot e2e on the built app; two more real bugs fixed
+
+- `npm run smoke:e2e` (scripts/smoke-mayhem-e2e.mjs) now runs a ranked AND a Mayhem match against the packaged app and saves evidence screenshots to `docs/ai/screenshots/e2e/`. Each `<name>.png` is the Windows capture with the overlay's own rendered frame (CDP) drawn on top; `<name>.windows.png` is the raw Windows capture. The overlay never appears in a raw Windows capture by design: it is always excluded from capture so the augment reader cannot OCR its own panel (`verify_mayhem_self_capture`).
+- **Rule: run `npm run smoke:e2e` (screen on) on the packaged build before publishing any beta.** It pins: bottom HUD + minimap frame + rails in ranked; no stale roll; roll read with no key press and no "Could not verify"; items rail up and not covered by the panel; panel clears after the pick; the clicked card saved as owned; capture trusted (owner=true).
+- Bug 1 (found by the smoke): after a real pick the screen still has text, so the read takes the classified path, which dropped `cardsVisible` and `cursor`. The panel cleared but the pick was never counted and the picked augment never recorded. Fixed in `electron/mayhem-ocr.ts`; unit regression in `verify_mayhem_capture_gating` (fails before, passes after).
+- Bug 2 (found in the screenshots): the augment panel covered the items rail's first line. The rail now stacks under the panel while it is up (`OverlayApp.tsx`, `BuyRailPanel stacked`); the smoke checks the two boxes do not overlap (fails on the old build, passes now).
+- Stale-roll reset at match start is also pinned in `verify_game_monitor`.

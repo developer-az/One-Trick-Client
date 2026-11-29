@@ -177,6 +177,16 @@ async function run(): Promise<void> {
     stopGameMonitor();
     ok(true, 'stopGameMonitor executes and unregisters cleanly');
 
+    // Regression (2026-11-28): a roll left in mayhem-owned.json by a process that
+    // died mid-match showed as the next match's augment panel until the first
+    // Mayhem poll. Behaviour is proven by scripts/smoke-mayhem-e2e.mjs (M4); this
+    // pins the reset at the match boundary.
+    {
+        const src = (await import('node:fs')).readFileSync('electron/game-monitor.ts', 'utf8');
+        const begin = src.slice(src.indexOf('function beginMatch('), src.indexOf('function endGameSession('));
+        ok(begin.includes('resetMayhemMatchState();'), 'beginMatch clears the persisted Mayhem roll for the new match');
+    }
+
     if (!process.exitCode) {
         console.log('verify:game-monitor ok');
     }
