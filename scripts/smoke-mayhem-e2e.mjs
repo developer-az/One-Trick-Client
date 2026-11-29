@@ -211,6 +211,10 @@ const READ_HUD = `(() => {
     map: !!document.querySelector('.chrome-frame-map'),
     sums: !!document.querySelector('[data-hud-rail="sums"]'),
     panel: /Augments ·/.test(text),
+    // Item ids on the items rail, in marker order.
+    items: Array.from(document.querySelectorAll('[data-ov-hud-root] img'))
+      .map((img) => ((img.getAttribute('src') || '').split('/item/')[1] || '').split('.')[0])
+      .filter(Boolean),
     panelCoversItems: (() => {
       const title = Array.from(document.querySelectorAll('.hud-chrome-title'))
         .find((el) => /Augments ·/.test(el.textContent || ''));
@@ -258,6 +262,22 @@ function logSince(iso) {
   return fs.readFileSync(log, 'utf8').split(/\r?\n/).filter((l) => l >= iso);
 }
 
+/**
+ * The items rail shows OP.GG's popular build for this champion and mode
+ * (real network call; disk-cached per patch). The log line names the core ids.
+ */
+async function checkOpggRail(since, key) {
+  let line = null;
+  for (let i = 0; i < 40 && !line; i++) {
+    line = logSince(since).find((l) => l.includes(`live-build key=${key}`)) || null;
+    if (!line) await sleep(500);
+  }
+  ok(!!line && line.includes('source=OP.GG '), `OP.GG build fetched for ${key}${line ? `: ${line.slice(25, 160)}` : ''}`);
+  const core = (((line || '').split('core=')[1] || '').split(' ')[0] || '').split(',').filter(Boolean);
+  const rail = await waitFor('the OP.GG items on the rail', 10000, (s) => s.items.some((id) => core.includes(id)));
+  ok(!!rail, `the items rail shows OP.GG core items (core ${core.join(',')} / rail ${rail?.state.items.join(',') ?? '-'})`);
+}
+
 /** Start mock + app + stand-in game; resolves once the in-match HUD is mounted. */
 async function startMatch(mode, image, extraMockArgs = []) {
   control = path.join(work, `control-${mode}.txt`);
@@ -275,12 +295,15 @@ async function startMatch(mode, image, extraMockArgs = []) {
 // ---- ranked ---------------------------------------------------------------
 async function ranked() {
   console.log('--- ranked match ---');
-  const inMatch = await startMatch('classic', plainImage);
+  const since = new Date().toISOString();
+  // A champion without an authored doctrine, so the rail must be OP.GG's ranked build.
+  const inMatch = await startMatch('classic', plainImage, ['--champion', 'Ezreal', '--position', 'BOTTOM']);
   ok(!!inMatch, `the app entered the mock ranked match and mounted the HUD${inMatch ? ` (${inMatch.ms} ms)` : ''}`);
   const full = await waitFor('the ranked HUD', 15000, (s) => s.skin && s.sums);
   ok(!!full?.state.skin, 'R1: the bottom-centre HUD skin is drawn in a live ranked match');
   ok(!!full?.state.map, 'R1: the minimap frame is drawn');
   ok(!!full?.state.sums, 'the summoner rail is drawn next to it');
+  await checkOpggRail(since, 'Ezreal|Bot|ranked');
   await sleep(1500);
   const luma = await screenshot('1-ranked-hud');
   ok(luma > 3, `the ranked screenshot is not black (mean luma ${luma})`);
@@ -336,6 +359,7 @@ async function mayhem() {
   const lines = logSince(since);
   ok(lines.some((l) => /ocr-target .*exe=League of Legends .*owner=true/.test(l)), 'the capture trusted the game window (owner=true)');
   ok(lines.some((l) => /mayhem-frame reason=cards-matched .*decision=accept/.test(l)), 'an accepted OCR frame is logged for this roll');
+  await checkOpggRail(since, 'Pyke|Mid|aram');
   const pick = lines.find((l) => /mayhem-augment-pick /.test(l));
   ok(!!pick, `M3: the pick was recorded${pick ? `: ${pick.slice(25, 140)}` : ''}`);
   ok(!!pick && new RegExp(`id=${pickedId}\\b`).test(pick), `M3: the clicked card (${pickedId}) is the one recorded as owned`);

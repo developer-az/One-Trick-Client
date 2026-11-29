@@ -258,13 +258,43 @@ if (scenario === 'pure') {
     timestamp: now,
   };
 
+  // OP.GG builds as the main process sends them (src/logic/liveBuild.ts).
+  const set = (ids: number[], names: string[]) => ({ ids, names, pickRate: 0.5, games: 1000 });
+  const opgg = (champion: string, mode: string, core: [number, string][]) => ({
+    source: 'OP.GG', patch: '16.23', champion, role: 'Mid', mode, fetchedAt: 0,
+    core: set(core.map((c) => c[0]), core.map((c) => c[1])),
+    boots: set([3020], ["Sorcerer's Shoes"]),
+    starter: set([1056], ["Doran's Ring"]),
+    runes: null, skillOrder: [],
+  });
+  const owned = [
+    { itemID: 1056, displayName: "Doran's Ring", count: 1, slot: 0, price: 400 },
+    { itemID: 3020, displayName: "Sorcerer's Shoes", count: 1, slot: 1, price: 1100 },
+  ];
+  const withBuild = (p: any, liveBuild: any) => ({
+    ...p,
+    localPlayer: { ...p.localPlayer, items: owned, currentGold: 1500 },
+    liveBuild,
+  });
+  const aram = { ...ranked, gameMode: 'ARAM', mapName: 'Map12', mapId: 12, queueId: 450, enemyBotSummoners: [] };
+  const RANKED_CORE: [number, string][] = [[6655, "Luden's Companion"], [4645, 'Shadowflame'], [3089, "Rabadon's Deathcap"]];
+  const ARAM_CORE: [number, string][] = [[6653, "Liandry's Torment"], [3116, "Rylai's Crystal Scepter"], [3089, "Rabadon's Deathcap"]];
+  const payloads: Record<string, unknown> = {
+    mayhem,
+    'build-ranked': withBuild(ranked, opgg('Ahri', 'ranked', RANKED_CORE)),
+    'build-aram': withBuild(aram, opgg('Ahri', 'aram', ARAM_CORE)),
+    // A build for another champion (stale) or the wrong mode must never apply.
+    'build-mismatch': withBuild(ranked, opgg('Lux', 'ranked', RANKED_CORE)),
+    'build-wrong-mode': withBuild(ranked, opgg('Ahri', 'aram', ARAM_CORE)),
+  };
+
   (async () => {
     const result: any = { scenario, slot };
     try {
       for (let i = 0; i < 50 && !pushUpdate; i++) await sleep(20);
       if (!pushUpdate) throw new Error('OverlayApp never subscribed to overlay updates');
       await sleep(150); // status + catalog promises settle
-      pushUpdate(scenario === 'mayhem' ? mayhem : ranked);
+      pushUpdate(payloads[scenario] ?? ranked);
       await sleep(400);
       result.skin = box('.game-hud-skin');
       result.skinPieces = document.querySelectorAll('.game-hud-skin .ghs-piece').length;
@@ -273,6 +303,10 @@ if (scenario === 'pure') {
       result.panelText = Array.from(document.querySelectorAll('.hud-chrome-title, ol li'))
         .map((el) => (el.textContent || '').trim())
         .join(' | ');
+      // Rail text plus item icon names/ids (alt, title, src), on one line.
+      const root = document.querySelector('[data-ov-hud-root]') as HTMLElement | null;
+      const icons = Array.from(root?.querySelectorAll('img') ?? []).map((img) => [img.getAttribute('alt'), img.getAttribute('title'), img.getAttribute('src')].join(' '));
+      result.hudText = [(root?.innerText ?? '').split(String.fromCharCode(10)).join(' '), ...icons].join(' | ');
       result.reported = reports.slice(-1)[0] ?? null;
       result.viewport = { w: innerWidth, h: innerHeight };
     } catch (error) {
@@ -392,6 +426,32 @@ if (mayhem && !mayhem.error) {
   }
   ok(!mayhem.sums, 'mayhem: ranked-only summoner rail is absent');
   ok(mayhem.reported === true, 'mayhem: the window reports content');
+}
+
+console.log('--- verify:live-hud: items rail uses the OP.GG build ---');
+const buildRanked = runPage('build-ranked');
+ok(!!buildRanked && !buildRanked.error, `build-ranked page mounted (${buildRanked?.error || 'ok'})`);
+if (buildRanked && !buildRanked.error) {
+  const t = buildRanked.hudText;
+  const at = (name) => t.indexOf(`${name} https`);
+  ok(at("Luden's Companion") >= 0 && at("Luden's Companion") < at('Shadowflame') && at('Shadowflame') < at("Rabadon's Deathcap"), 'ranked: the numbered markers follow OP.GG order (1 Luden, 2 Shadowflame, 3 Rabadon)');
+  ok(!/Doran's Ring https|Sorcerer's Shoes https/.test(t), 'ranked: owned starter and boots are not queued again');
+  ok(/Luden's Companion/.test(t), `ranked: BUY NEXT is OP.GG's first core item after the owned starter + boots (${t.slice(0, 600)})`);
+}
+const buildAram = runPage('build-aram');
+ok(!!buildAram && !buildAram.error, `build-aram page mounted (${buildAram?.error || 'ok'})`);
+if (buildAram && !buildAram.error) {
+  const t = buildAram.hudText;
+  ok(/Liandry's Torment/.test(t), `classic ARAM: the items rail is shown with the OP.GG ARAM build (${t.slice(0, 600)})`);
+  ok(!/Luden's Companion/.test(t), 'classic ARAM: no ranked item leaks in');
+  ok(!/sweeper|Oracle|ward/i.test(t), 'classic ARAM: no Rift vision/ward advice (no wards on Howling Abyss)');
+}
+for (const name of ['build-mismatch', 'build-wrong-mode']) {
+  const r = runPage(name);
+  ok(!!r && !r.error, `${name} page mounted (${r?.error || 'ok'})`);
+  if (r && !r.error) {
+    ok(!/Shadowflame|Liandry's Torment/.test(r.hudText), `${name}: a build for another champion or mode is ignored (catalog fallback)`);
+  }
 }
 
 console.log('--- verify:live-hud: user turned Frames off ---');

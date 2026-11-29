@@ -317,3 +317,10 @@ Anthony's decision: no more `1.7.1-test.N` pre-release per small patch.
 - Bug 1 (found by the smoke): after a real pick the screen still has text, so the read takes the classified path, which dropped `cardsVisible` and `cursor`. The panel cleared but the pick was never counted and the picked augment never recorded. Fixed in `electron/mayhem-ocr.ts`; unit regression in `verify_mayhem_capture_gating` (fails before, passes after).
 - Bug 2 (found in the screenshots): the augment panel covered the items rail's first line. The rail now stacks under the panel while it is up (`OverlayApp.tsx`, `BuyRailPanel stacked`); the smoke checks the two boxes do not overlap (fails on the old build, passes now).
 - Stale-roll reset at match start is also pinned in `verify_game_monitor`.
+
+## 2026-11-29 - In-game items rail uses OP.GG builds (ranked + ARAM)
+
+- Found: the OP.GG popular build (`electron/live-builds.ts`) only reached the dashboard. In game, every champion without an authored doctrine got the catalog's tag-scored guess, and classic ARAM had no items rail at all (it was Mayhem-only); Rift ward advice also showed on Howling Abyss.
+- Now: the monitor asks OP.GG for the live champion (`liveBuildRequestFor`: Data Dragon id from `rawChampionName`, lane from the Live Client position, `aram` mode for ARAM/Mayhem), disk-cached per patch, and sends it as `payload.liveBuild`; `overlay.log` gets a `live-build key=... source=... core=...` line. The overlay applies it (`applyLiveBuild`) when champion and mode match: always in ARAM, in ranked unless the champion has an authored doctrine (Pyke/Pantheon/Yone keep theirs). OP.GG down or no data = the catalog build, as before.
+- ARAM and Mayhem now use the same numbered BUY NEXT plan as ranked. Vision advice is Rift-only.
+- Tests: `verify:live-build-overlay` (request mapping, apply/fallback, wiring); `verify:live-hud` scenarios build-ranked / build-aram / build-mismatch / build-wrong-mode (markers in OP.GG order, owned items skipped, no ward advice in ARAM; fail on the old renderer); `smoke:e2e` checks the real OP.GG fetch and the rail ids on the built app (Ezreal ranked, Pyke ARAM).

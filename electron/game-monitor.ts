@@ -122,6 +122,8 @@ import { isUnknownMayhemAugmentId } from '../src/logic/mayhem/match';
 import { pickedMayhemAugment, type MayhemCardCursor } from '../src/logic/mayhem/selection';
 import { decideMayhemPageUp } from '../src/logic/mayhem/hotkey';
 import { loadMayhemBundle, refreshMayhemBundleIfStale } from './mayhem-data';
+import { getLiveBuild } from './live-builds';
+import { liveBuildRequestFor, type LiveBuild } from '../src/logic/liveBuild';
 import {
     clearPendingMayhemManual,
     detectMayhemOffers,
@@ -1119,6 +1121,30 @@ function mapEnemies(enemyPlayers: LiveClientPlayer[]): PayloadEnemy[] {
     return enemies;
 }
 
+/** OP.GG popular build for this match's champion/lane/mode; one request per key (disk-cached per patch). */
+let liveBuildKey = '';
+let liveBuildForMatch: LiveBuild | null = null;
+
+function requestLiveBuild(req: ReturnType<typeof liveBuildRequestFor>): void {
+    const key = req ? `${req.champion}|${req.role}|${req.mode}` : '';
+    if (key === liveBuildKey) return;
+    liveBuildKey = key;
+    liveBuildForMatch = null;
+    if (!req) return;
+    void getLiveBuild(req.champion, req.role, req.mode)
+        .then((build) => {
+            if (liveBuildKey !== key) return;
+            liveBuildForMatch = build;
+            // The next tick carries it (the fingerprint includes the key).
+            overlayLog('live-build', {
+                key,
+                source: build ? `${build.source} ${build.patch}` : 'none (catalog fallback)',
+                core: build?.core?.ids.join(',') ?? '',
+            });
+        })
+        .catch(() => undefined);
+}
+
 function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: string | null) {
     const localPlayer = live ? findLocalPlayer(live) : null;
     const liveGold = live?.activePlayer?.currentGold;
@@ -1142,6 +1168,16 @@ function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: 
     const enemies = mapEnemies(enemyPlayers);
     const mayhemMode = mayhemModeForLive(live);
     const aramMatch = mayhemMode !== 'other';
+    if (localPlayer) {
+        requestLiveBuild(
+            liveBuildRequestFor({
+                championName: localPlayer.championName,
+                rawChampionName: localPlayer.rawChampionName,
+                position: localPlayer.position,
+                aram: aramMatch,
+            })
+        );
+    }
     if (shouldSyncMayhemPickPhase(mayhemMode) && live) {
         syncMayhemPickPhase(live);
     }
@@ -1248,6 +1284,7 @@ function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: 
         allies,
         cachedChampSelectEnemies: lastChampSelectEnemies,
         enemyBotSummoners: aramMatch ? [] : serializeSummoners(),
+        liveBuild: liveBuildForMatch ?? undefined,
         activePlayerLevel: live?.activePlayer?.level ?? localPlayer?.level ?? 0,
         championStats: live?.activePlayer?.championStats ?? null,
         mayhemOfferIds: (() => {
@@ -1320,6 +1357,7 @@ function overlayFingerprint(payload: ReturnType<typeof buildOverlayPayload>): st
         payload.mayhemAugmentDismissedAt ?? 0,
         payload.mayhemOcrHint || '',
         payload.mayhemOcrFeedbackNonce ?? 0,
+        payload.liveBuild ? `${payload.liveBuild.champion}|${payload.liveBuild.mode}|${payload.liveBuild.patch}` : '',
     ].join('~');
 }
 
@@ -2183,6 +2221,8 @@ export function getMayhemLiveOfferIds(): string[] {
 }
 
 function resetMatchCaches(): void {
+    liveBuildKey = '';
+    liveBuildForMatch = null;
     clearPendingMayhemManual();
     mayhemManualRestoreActive = false;
     mayhemOcrFeedbackNonce = 0;

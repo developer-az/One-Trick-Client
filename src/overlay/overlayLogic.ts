@@ -177,6 +177,8 @@ export interface OverlayState {
   }>;
   cachedChampSelectEnemies?: Array<{ championId: number; championName?: string; position?: string }>;
   enemyBotSummoners?: OverlayBotSummoner[];
+  /** OP.GG popular build for this champion/lane/mode (main process, per patch). */
+  liveBuild?: import('../logic/liveBuild').LiveBuild;
   activePlayerLevel?: number;
   championStats?: Record<string, number> | null;
   timestamp?: number;

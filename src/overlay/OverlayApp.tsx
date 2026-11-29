@@ -6,6 +6,7 @@ import {
 } from '../logic/pykeLogic';
 import {
   getProfile,
+  isAuthoredProfileId,
   isProfileId,
   loadStoredProfileId,
   type ChampionProfile,
@@ -87,6 +88,7 @@ import { cardRect } from './loadingScreenGeometry';
 import { mergeLoadingPayload, type LoadingStats } from './loadingStats';
 import { DEFAULT_ACCENT, accentCacheKey, accentSoft, accentTransition, resolveChampionAccent } from './champAccent';
 import { resolveChampionRef } from '../data/championCatalog';
+import { applyLiveBuild } from '../logic/liveBuild';
 import { PET_DEFAULTS, normalizePet, type PetSettings } from '../app/pixelPetLogic';
 
 /** Build-time data is the last resort; a fetched or pushed bundle replaces it. */
@@ -761,8 +763,18 @@ export const OverlayApp: React.FC = () => {
     [situationKey, enemyKey]
   );
 
+  // OP.GG's popular build replaces the catalog's tag-scored items for this
+  // champion: always in ARAM (lane doctrine does not apply there), and in ranked
+  // unless the champion has an authored one-trick doctrine.
+  const liveBuildCompact = (state.liveBuild?.champion || '').toLowerCase();
+  const liveBuildApplies =
+    !!state.liveBuild &&
+    liveBuildCompact === profile.championId.toLowerCase() &&
+    (state.liveBuild.mode === 'aram') === inAram &&
+    (inAram || !isAuthoredProfileId(profile.id));
   const build: Build | null = useMemo(() => {
-    const base = profile.calculateBuild(enemyChampions, adcForProfile, allyPartner, situation);
+    const calculated = profile.calculateBuild(enemyChampions, adcForProfile, allyPartner, situation);
+    const base = calculated && liveBuildApplies && state.liveBuild ? applyLiveBuild(calculated, state.liveBuild) : calculated;
     if (inMayhem && base) {
       return adjustBuildForMayhem(base, state.mayhemOwnedIds || [], mayhemBundle);
     }
@@ -776,6 +788,8 @@ export const OverlayApp: React.FC = () => {
     inMayhem,
     state.mayhemOwnedIds,
     mayhemBundle,
+    liveBuildApplies,
+    state.liveBuild,
   ]);
 
   const analysis: MatchupAnalysis | null = useMemo(
@@ -899,14 +913,15 @@ export const OverlayApp: React.FC = () => {
    * so a "sell boots" cue never sits next to a contradictory "no free slot".
    */
   const buyOrder = useMemo(
-    () => (inMayhem || inAram ? null : buyOrderPlanForState(state, build, prices)),
-    [state, build, prices, inMayhem, inAram]
+    // Same numbered BUY NEXT plan in every mode, so the markers mean the same thing in ARAM.
+    () => buyOrderPlanForState(state, build, prices),
+    [state, build, prices]
   );
 
-  /** The numbered queue — live from the plan; Mayhem keeps icons up all match. */
+  /** The numbered queue — live from the plan; ARAM and Mayhem keep icons up all match. */
   const buyQueue = useMemo((): OrderedBuyStep[] => {
     if (buyOrder?.steps.length) return buyOrder.steps;
-    if (!build || !inMayhem) return [];
+    if (!build || !inAram) return [];
     const owned = new Set(buildProgress.ownedIds);
     const unowned = buildProgress.path.filter((i) => !owned.has(i.id));
     const tail = unowned.length > 0 ? unowned.slice(0, 3) : buildProgress.path.slice(-2);
@@ -919,7 +934,7 @@ export const OverlayApp: React.FC = () => {
       cost: null,
       reason: item.reason,
     }));
-  }, [buyOrder, build, buildProgress, inMayhem]);
+  }, [buyOrder, build, buildProgress, inAram]);
 
   /** Pending respawn countdowns; keep in step with EnemyRespawns' own filter. */
   const showRespawns =
@@ -1134,10 +1149,9 @@ export const OverlayApp: React.FC = () => {
       hudModules.frames ||
       (!inAram && hudModules.gank && !!gankStatus && slotHasModule('gank')) ||
       (!inAram && mismatch && slotHasModule('gank')) ||
-      (!mayhemPanelActive && hudModules.vision && !!wardStatus && slotHasModule('vision')) ||
+      (!inAram && !mayhemPanelActive && hudModules.vision && !!wardStatus && slotHasModule('vision')) ||
       (!inAram && hudModules.action && cues.length > 0 && slotHasModule('action')) ||
-      ((!inAram || inMayhem) &&
-        championProfileKnown &&
+      (championProfileKnown &&
         hudModules.buy &&
         buyQueue.length > 0 &&
         slotHasModule('buy')) ||
@@ -1186,8 +1200,7 @@ export const OverlayApp: React.FC = () => {
   const showBuy =
     hudModules.buy &&
     championProfileKnown &&
-    buyQueue.length > 0 &&
-    (!inAram || inMayhem);
+    buyQueue.length > 0;
 
   const buyRow = useMemo(() => {
     if (!showBuy) return null;
@@ -1647,7 +1660,8 @@ export const OverlayApp: React.FC = () => {
   const showSumsRail = sumsModuleOn && (state.enemyBotSummoners?.length ?? 0) > 0;
   const showSums = showSumsRail;
   const showGank = hudModules.gank && !!gankStatus && !inAram;
-  const showVision = hudModules.vision && !!wardStatus && !mayhemPanelActive;
+  // Howling Abyss has no wards or trinket swaps: vision advice is Rift-only.
+  const showVision = hudModules.vision && !!wardStatus && !mayhemPanelActive && !inAram;
   const objectiveTimers = state.objectiveTimers;
   const showObjectives =
     !inAram &&

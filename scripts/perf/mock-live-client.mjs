@@ -17,6 +17,8 @@ function parseArgs(argv) {
     else if (a === '--cert') o.cert = next();
     else if (a === '--key') o.key = next();
     else if (a === '--mode') o.mode = next();
+    else if (a === '--champion') o.champion = next();
+    else if (a === '--position') o.position = next();
   }
   return o;
 }
@@ -136,6 +138,9 @@ const ITEMS = {
 };
 const SELF_ITEMS = [[0, 3858], [0, 2003], [300, 1001], [640, 3176], [860, 6692]];
 const OTHER_ITEMS = [[0, 1036], [0, 2003], [420, 1001], [780, 3074]];
+// --champion/--position: who the local player is (index 0).
+if (args.champion) ROSTER[0][0] = args.champion;
+if (args.position) ROSTER[0][2] = args.position;
 const nameOf = (i) => ROSTER[i][3];
 const levelAt = (t) => Math.min(18, 1 + Math.floor(t / 75));
 
