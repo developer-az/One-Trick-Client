@@ -36,7 +36,7 @@ bottom-centre HUD visual. ARAM Mayhem "doesn't work in a functional manner".
 
 ## Results (2026-11-28, this PC)
 
-- R1/R2/M1: `verify:live-hud` 48 checks pass. With the old `OverlayApp.tsx` restored it fails exactly the
+- R1/R2/M1: `verify:live-hud` 45 checks pass. With the old `OverlayApp.tsx` restored it fails exactly the
   three "skin is mounted" checks (ranked, fresh, mayhem): the slot gate was the cause.
 - M2: first smoke run, packaged 1.7.1-test.38: match detected in 6.2 s, bottom skin drawn, the roll
   (Recursion / Eureka / Goliath) shown in the panel 2.6 s after it appeared, no key press.

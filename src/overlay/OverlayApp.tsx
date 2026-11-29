@@ -1708,7 +1708,7 @@ export const OverlayApp: React.FC = () => {
         gameHeight={gameHeight}
       />
 
-      {inMayhem && state.mayhemOcrHint ? (
+      {inMayhem && state.mayhemOcrHint && !showMayhem ? (
         <div className="hud-overlay-scale hud-overlay-scale--right absolute top-2 right-3 z-40 pointer-events-none">
           <div className="hud-overlay-panel !px-2 !py-1 text-[11px] text-[var(--ov-amber)]">
             {state.mayhemOcrHint}

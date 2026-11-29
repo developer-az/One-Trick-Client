@@ -21,8 +21,6 @@
  *              clear above was earned by real frames, not a timeout
  *
  * Windows only; takes the foreground for ~2 minutes and keeps the display on.
- * The overlay's "Hide from recordings" setting is switched off for the run (so
- * the screenshots include the overlay) and restored afterwards.
  *   node scripts/smoke-mayhem-e2e.mjs [--exe release/win-unpacked/OneTrick.exe]
  *        [--shots docs/ai/screenshots/e2e] [--only ranked|mayhem]
  */
@@ -41,15 +39,14 @@ const arg = (name, fallback) => {
 const exe = path.resolve(root, arg('--exe', 'release/win-unpacked/OneTrick.exe'));
 const shots = path.resolve(root, arg('--shots', 'docs/ai/screenshots/e2e'));
 const only = arg('--only', '');
-const rollImage = path.resolve(root, 'test-fixtures/mayhem-ocr/labelled/positive-3-en.png');
+// The real card layout (title, tag, description). A title-only roll passed while every real one failed.
+const rollImage = path.resolve(root, 'test-fixtures/mayhem-ocr/real-layout-roll.png');
 const plainImage = path.resolve(root, 'test-fixtures/mayhem-ocr/labelled/negative-no-geometry.png');
 const CDP_PORT = 9339;
 const userData = path.join(process.env.APPDATA || '', 'One Trick');
 
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'test-fixtures/mayhem-ocr/labelled/manifest.json'), 'utf8'));
-const fixture = manifest.fixtures.find((f) => path.resolve(root, f.image) === rollImage);
 const bundle = JSON.parse(fs.readFileSync(path.join(root, 'src/data/mayhem/bundle.json'), 'utf8'));
-const expectedIds = fixture?.expectedIds || [];
+const expectedIds = ['soul_eater', 'pursuit_of_haste', 'transmute_prismatic'];
 const expectedNames = expectedIds.map((id) => bundle.augments.find((a) => a.id === id)?.name).filter(Boolean);
 
 let failures = 0;
@@ -137,14 +134,10 @@ if (compile.status !== 0) {
   process.exit(1);
 }
 
-// ---- app settings: overlay visible to screenshots for this run only --------
-const settingsFile = path.join(userData, 'app-settings.json');
-const settingsBackup = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, 'utf8') : null;
+// The run seeds this file; put the user's own copy back afterwards.
+const ownedFile = path.join(userData, 'mayhem-owned.json');
+const ownedBackup = fs.existsSync(ownedFile) ? fs.readFileSync(ownedFile) : null;
 fs.mkdirSync(userData, { recursive: true });
-fs.writeFileSync(
-  settingsFile,
-  JSON.stringify({ ...(settingsBackup ? JSON.parse(settingsBackup) : {}), overlayEnabled: true, overlayHideFromCapture: false }, null, 2)
-);
 
 let children = [];
 let control = '';
@@ -165,7 +158,8 @@ function stopAll() {
 }
 process.on('exit', () => {
   stopAll();
-  if (settingsBackup !== null) fs.writeFileSync(settingsFile, settingsBackup);
+  if (ownedBackup) fs.writeFileSync(ownedFile, ownedBackup);
+  else fs.rmSync(ownedFile, { force: true });
 });
 process.on('SIGINT', () => process.exit(130));
 

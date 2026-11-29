@@ -71,6 +71,8 @@ const CARD_RIM_MIN = 7;
 const NAME_ROW_MIN_Y = 0.37;
 const NAME_ROW_MAX_Y = 0.44;
 const MIN_CENTER_GAP = 0.12;
+/** A line this much shorter than the title above it is the card tag; measured 0.57-0.83. */
+const TAG_MAX_HEIGHT_RATIO = 0.9;
 const MIN_MATCH_NAME_LENGTH = 4;
 const MIN_FUZZY_SIMILARITY = 0.82;
 /** Two reads of one card may drift this much in Y and still be the same row. */
@@ -151,7 +153,8 @@ function collapseOverlaps(lines: MayhemFrameLine[]): MayhemFrameLine[] {
  */
 function fuseAlignedRows(lines: MayhemFrameLine[]): GeometryRow[] {
   const rows: GeometryRow[] = [];
-  for (const line of lines) {
+  // Top-down, so a title is always seen before the tag under it.
+  for (const line of [...lines].sort((a, b) => a.rect.y - b.rect.y)) {
     const r = line.rect;
     const row: GeometryRow = {
       text: line.text.trim(),
@@ -168,6 +171,7 @@ function fuseAlignedRows(lines: MayhemFrameLine[]): GeometryRow[] {
     );
     if (neighbor >= 0) {
       const prev = rows[neighbor];
+      if (row.height < prev.height * TAG_MAX_HEIGHT_RATIO) continue;
       rows[neighbor] = {
         text: `${prev.text} ${row.text}`.trim(),
         centerX: (prev.centerX + row.centerX) / 2,

@@ -324,3 +324,15 @@ Anthony's decision: no more `1.7.1-test.N` pre-release per small patch.
 - Now: the monitor asks OP.GG for the live champion (`liveBuildRequestFor`: Data Dragon id from `rawChampionName`, lane from the Live Client position, `aram` mode for ARAM/Mayhem), disk-cached per patch, and sends it as `payload.liveBuild`; `overlay.log` gets a `live-build key=... source=... core=...` line. The overlay applies it (`applyLiveBuild`) when champion and mode match: always in ARAM, in ranked unless the champion has an authored doctrine (Pyke/Pantheon/Yone keep theirs). OP.GG down or no data = the catalog build, as before.
 - ARAM and Mayhem now use the same numbered BUY NEXT plan as ranked. Vision advice is Rift-only.
 - Tests: `verify:live-build-overlay` (request mapping, apply/fallback, wiring); `verify:live-hud` scenarios build-ranked / build-aram / build-mismatch / build-wrong-mode (markers in OP.GG order, owned items skipped, no ward advice in ARAM; fail on the old renderer); `smoke:e2e` checks the real OP.GG fetch and the rail ids on the built app (Ezreal ranked, Pyke ARAM).
+
+## 2026-11-29 - 1.8.0-beta.4: every real augment roll failed because the tag was glued to the title
+
+- Report (beta.3, real game, photos): "Could not verify" on Soul Eater / Pursuit of Haste / Transmute: Prismatic.
+- Cause: `fuseAlignedRows` merged the tag line under each title into it ("soul eater resilience"), so no name matched. Reproduced on the flattened photo and on clean replicas. Every older positive fixture has titles ONLY, so the suite and `smoke:e2e` could not see it; their earlier passes say nothing about real rolls.
+- Fix: a line shorter than 0.9x the title above it is the tag, not part of the name (`TAG_MAX_HEIGHT_RATIO`; measured tags 0.57-0.83). Equal-height stacked rows (lists) still fuse.
+- Evidence: all 225 bundle augments rendered with a tag and description, read by real Windows OCR: beta.3 names 0, fixed 219, wrong names 0 in both. `verify:mayhem-real-layout`: 6 of 8 fail before, 8 pass after (2 are list guards that pass on both). `smoke:e2e` uses the real layout: beta.3 fails 5 checks, fixed passes 23/23.
+- Sweep misses: 1 of 75 screens read no text (Big Brain | Stats! | Recoil); 3 more had one card misread (two titles wider than the replica's card, and King Me).
+- NOT proven: a real game. No log from the failing match, so a second cause there is not ruled out. Greyscale OCR was tried: identical sweep result, so not added.
+- Seen in the photos, not fixed: the minimap frame is offset from the real minimap on that PC.
+- `smoke:e2e` no longer edits app-settings.json and restores mayhem-owned.json.
+- Corrections to earlier notes/messages: smoke check counts were 19 (beta.2) and 23 (beta.3), not 23 and 29; "every new check failed on the old code" was wrong (the owned-items and wrong-champion/mode checks passed there too); Ezreal's fourth item was Spear of Shojin.
