@@ -40,9 +40,11 @@ const classify = (lines: MayhemFrameLine[]) =>
     now: 1_000,
   });
 
-ok(!augments.some((a) => a.name === 'Flashy'), 'fixture premise: Flashy is not in the bundle');
+// Flashy joined the bundle with Riot's list (2026-11-29); any title Riot does not have stands in.
+const NEW_TITLE = 'Quantum Pancakes';
+ok(!augments.some((a) => a.name === NEW_TITLE), 'fixture premise: the new title is not in the bundle');
 
-const flashy = classify(row(['Flashy', 'Upgrade Sheen', 'Weapon of Destiny']));
+const flashy = classify(row([NEW_TITLE, 'Upgrade Sheen', 'Weapon of Destiny']));
 ok(flashy.decision === 'accept', `screenshot roll is accepted (${flashy.decision}, ${flashy.reasons})`);
 ok(
   flashy.knownIds.length === 2 &&

@@ -1,4 +1,5 @@
 import { sanitizeMayhemBundle } from './bundleSanitize';
+import { normalizeName } from './match';
 import { inferAugmentTags } from './synergy';
 import type { MayhemAugment, MayhemBundle, MayhemRarity } from './types';
 
@@ -29,7 +30,12 @@ function rowToAugment(r: AugRow, legacy: boolean): MayhemAugment {
   };
 }
 
-export function slimMayhemFromApi(augDoc: unknown, comboDoc: unknown): MayhemBundle {
+export function slimMayhemFromApi(
+  augDoc: unknown,
+  comboDoc: unknown,
+  riotLists?: unknown,
+  riotAugments?: unknown
+): MayhemBundle {
   const augMeta = (augDoc as { meta?: { patch?: string; statsDate?: string } }).meta || {};
   const allRows = ((augDoc as { rows?: AugRow[] }).rows || []) as AugRow[];
   const comboRows =
@@ -76,7 +82,64 @@ export function slimMayhemFromApi(augDoc: unknown, comboDoc: unknown): MayhemBun
     })),
   };
 
-  return sanitizeMayhemBundle(raw);
+  // Before sanitizing: it drops combos that name an augment the bundle lacks.
+  return sanitizeMayhemBundle(addRiotAugments(raw, riotLists, riotAugments));
+}
+
+/** Riot's own data (CommunityDragon): which augments each mode can deal, and their names. */
+export const RIOT_AUGMENT_LISTS_URL =
+  'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/augment-lists.json';
+export const RIOT_AUGMENTS_URL =
+  'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/cherry-augments.json';
+/** Both Mayhem pools; CHERRY is Arena. */
+const RIOT_MAYHEM_MODES = new Set(['KIWI', 'KIWI_JADE']);
+const RIOT_RARITY: Record<string, MayhemRarity> = { kSilver: 'silver', kGold: 'gold', kPrismatic: 'prismatic' };
+
+/** "Quest: Steel Your Heart" and "Steel Your Heart" are one augment. */
+const augmentKey = (name: string): string => normalizeName(name).replace(/^quest /, '');
+
+/**
+ * Add the augments Riot deals in Mayhem that the stats site does not list. They
+ * carry no pick data (rank 999), so they can be read and named but not recommended.
+ * A missing or reshaped Riot document adds nothing.
+ */
+export function addRiotAugments(bundle: MayhemBundle, listsDoc: unknown, augmentsDoc: unknown): MayhemBundle {
+  if (!Array.isArray(listsDoc) || !Array.isArray(augmentsDoc)) return bundle;
+  const wanted = new Set<string>();
+  for (const list of listsDoc as Array<{ modeName?: string; augmentList?: unknown }>) {
+    if (!RIOT_MAYHEM_MODES.has(String(list?.modeName)) || !Array.isArray(list.augmentList)) continue;
+    for (const p of list.augmentList) wanted.add(String(p).split('/').pop()!.toLowerCase());
+  }
+  const seen = new Set(bundle.augments.map((a) => augmentKey(a.name)));
+  const ids = new Set(bundle.augments.map((a) => a.id));
+  const added: MayhemAugment[] = [];
+  for (const row of augmentsDoc as Array<{ augmentNameId?: string; nameTRA?: string; rarity?: string }>) {
+    const nameId = String(row?.augmentNameId ?? '').toLowerCase();
+    const name = String(row?.nameTRA ?? '').trim();
+    const rarity = RIOT_RARITY[String(row?.rarity)];
+    const key = augmentKey(name);
+    // Riot ships a blank and a "???" row: no readable title, nothing to match.
+    if (!wanted.has(nameId) || !rarity || !key || seen.has(key)) continue;
+    const plainId = key.replace(/ /g, '_');
+    const id = ids.has(plainId) ? `riot_${nameId}` : plainId;
+    seen.add(key);
+    ids.add(id);
+    const slug = id.replace(/_/g, '-');
+    added.push({ id, slug, name, rarity, pickRate: 0, pickRateRank: 999, tags: inferAugmentTags(id, slug, name) });
+  }
+  return { ...bundle, augments: [...bundle.augments, ...added] };
+}
+
+/** Keep every augment this build ships, so an older cache or a failed Riot fetch never loses one. */
+export function withShippedAugments<T extends { augments: Array<{ name: string; id: string }> }>(
+  bundle: T,
+  shipped: T | null
+): T {
+  if (!shipped) return bundle;
+  const seen = new Set(bundle.augments.map((a) => augmentKey(a.name)));
+  const ids = new Set(bundle.augments.map((a) => a.id));
+  const missing = shipped.augments.filter((a) => !seen.has(augmentKey(a.name)) && !ids.has(a.id));
+  return missing.length ? { ...bundle, augments: [...bundle.augments, ...missing] } : bundle;
 }
 
 /** Refresh the bundle at least this often, even when the patch is unchanged. */

@@ -294,7 +294,7 @@ export function rankMayhemChoices(
       rarity: aug.rarity,
       score: Math.round(score * 10) / 10,
       reasons: [...new Set(reasons)].slice(0, 4),
-      headline: headline ?? aug.name,
+      headline: headline ?? (aug.pickRateRank === 999 && !aug.pickRate ? 'No pick data yet: read the card text' : aug.name),
       rank: 0,
       verdict: 'skip',
     };

@@ -2129,8 +2129,7 @@ async function tickMayhemOcr(): Promise<void> {
             read.fresh &&
             !read.blackFrame &&
             read.frameDisplayCount === 0 &&
-            read.ids.length === 0 &&
-            read.cardsVisible !== true;
+            read.ids.length === 0;
         if (cardsGoneNow && !mayhemVanish) {
             mayhemVanish = { cursor: read.cursor ?? null, rollIds: mayhemOfferIds.slice() };
             overlayLog('mayhem-cards-gone', {

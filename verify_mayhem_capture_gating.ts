@@ -628,6 +628,34 @@ async function ownerSeam(): Promise<void> {
     ok(picks === 1, `two offer frames then two post-pick HUD-text frames count one pick (${picks})`);
   }
 
+  // Dark and busy maps: the pixel gate says "cards" forever, so the panel never closed. Three
+  // scans without a title overrule it, but only from the trusted game window.
+  for (const [owner, expected] of [[true, 1], [false, 0]] as const) {
+    resetMayhemOcrCache();
+    let s = createMayhemMonitorState();
+    let picks = 0;
+    const perScan: number[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      const read = await detectMayhemOffers(augments, 0, {
+        minMatches: 2, mayhemMatch: true,
+        readScreen: async () => ({
+          parsed: {
+            ...(i < 2 ? boxedOffers(THREE_TITLES) : { text: 'Level up', lines: [{ text: 'Level up', rect: { x: 0.45, y: 0.7, w: 0.06, h: 0.02 } }] }),
+            target: { pid: 4242, exe: 'League of Legends', foreground: true },
+            blackFrame: false, language: null, noTarget: false, fallback: false, cardsVisible: true,
+          },
+          owner: i < 2 ? true : owner,
+        }),
+      });
+      const result = await runMayhemMonitorScan(s, input(MAYHEM, 9_350_000 + i * 1_100), async () => read);
+      s = result.state;
+      picks += result.counted;
+      perScan.push(result.counted);
+    }
+    ok(picks === expected, `gate stuck on, owner=${owner}: ${expected} pick counted (${picks}; per scan ${perScan})`);
+    ok(owner ? s.cardsGoneScans >= 2 : s.cardsGoneScans === 0, `gate stuck on, owner=${owner}: the panel ${owner ? 'closes' : 'stays (another window is on top)'}`);
+  }
+
   // The production empty read itself is a genuine empty scan: fresh + valid,
   // no ids at all, no refusal. This is the field the monitor was never getting.
   {

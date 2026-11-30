@@ -7,6 +7,8 @@ param(
   [double]$TopFrac = 0.18,
   [double]$WidthFrac = 0.84,
   [double]$HeightFrac = 0.62,
+  # -ImagePath is an offer-band crop (what a live capture reads), not a whole screen.
+  [switch]$BandImage,
   # The Electron main process that hosts the overlay. Ownership of the
   # foreground window is one half of the capture-trust decision: a game window
   # that is behind a browser must not be trusted just because it exists.
@@ -612,6 +614,7 @@ $target = $null
 # band crop, so carry that crop as fractions of the full frame; -ImagePath OCRs
 # the whole file and keeps the identity rect.
 $ocrFrame = @(0.0, 0.0, 1.0, 1.0)
+if ($BandImage) { $ocrFrame = @($LeftFrac, $TopFrac, $WidthFrac, $HeightFrac) }
 
 if ($CaptureScreen) {
   $ocrFrame = @($LeftFrac, $TopFrac, $WidthFrac, $HeightFrac)
@@ -735,17 +738,21 @@ if (-not $blackFrame -and -not $isFallback) {
     Write-Output ('__OT_CARD_SLOTS__' + (ConvertTo-Json -InputObject $cardSlots -Compress -Depth 5))
   }
 }
-$result = Await-WinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-$ocrLines = @()
-foreach ($line in $result.Lines) {
-  if ($line.Text) {
-    Write-Output $line.Text
+# Windows OCR can return NOTHING for the whole band, depending on what is behind the
+# cards (a real-match photo did, 2026-11-29). The title row on its own reads reliably,
+# so it is read first and the band fills in the rest.
+function Read-OcrLines {
+  param($Bitmap, [double]$OffsetX, [double]$OffsetY, [double]$FullWidth, [double]$FullHeight, [double]$Zoom)
+  $found = @()
+  $ocr = Await-WinRt ($engine.RecognizeAsync($Bitmap)) ([Windows.Media.Ocr.OcrResult])
+  foreach ($line in $ocr.Lines) {
+    if (-not $line.Text) { continue }
     # shortcut: Windows PowerShell 5.1 does not project OcrLine.BoundingRect, so the line box is the union of its word boxes; upgrade when the host exposes it.
     $minX = 0; $minY = 0; $maxR = 0; $maxB = 0; $hasWord = $false
     foreach ($word in $line.Words) {
       $wr = $word.BoundingRect
-      $rx = [double]$wr.X; $ry = [double]$wr.Y
-      $rr = $rx + [double]$wr.Width; $rb = $ry + [double]$wr.Height
+      $rx = $OffsetX + [double]$wr.X / $Zoom; $ry = $OffsetY + [double]$wr.Y / $Zoom
+      $rr = $rx + [double]$wr.Width / $Zoom; $rb = $ry + [double]$wr.Height / $Zoom
       if (-not $hasWord) {
         $minX = $rx; $minY = $ry; $maxR = $rr; $maxB = $rb; $hasWord = $true
         continue
@@ -755,10 +762,12 @@ foreach ($line in $result.Lines) {
       if ($rr -gt $maxR) { $maxR = $rr }
       if ($rb -gt $maxB) { $maxB = $rb }
     }
-    $bw = [Math]::Max(1, [double]$bitmap.PixelWidth)
-    $bh = [Math]::Max(1, [double]$bitmap.PixelHeight)
-    $ocrLines += [ordered]@{
-      text = [string]$line.Text
+    $bw = [Math]::Max(1, $FullWidth)
+    $bh = [Math]::Max(1, $FullHeight)
+    # ASCII only. The console code page turns a bullet into a raw 0x07, which made the
+    # JSON invalid and threw away every line of the scan.
+    $found += [ordered]@{
+      text = ([string]$line.Text -replace '[\u2018\u2019]', "'" -replace '[^\x20-\x7E\u00C0-\u024F]', ' ').Trim()
       rect = [ordered]@{
         x = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minX / $bw)), 4)
         y = [Math]::Round([Math]::Max(0.0, [Math]::Min(1.0, $minY / $bh)), 4)
@@ -767,12 +776,54 @@ foreach ($line in $result.Lines) {
       }
     }
   }
+  return $found
 }
+
+$pw = [double]$bitmap.PixelWidth
+$ph = [double]$bitmap.PixelHeight
+$ocrLines = @()
+# The title row, in full-frame fractions: room for a wrapped second line and the tag.
+$stripTop = [int][Math]::Max(0, [Math]::Floor((0.372 - $ocrFrame[1]) / $ocrFrame[3] * $ph))
+$stripBottom = [int][Math]::Min($ph, [Math]::Ceiling((0.462 - $ocrFrame[1]) / $ocrFrame[3] * $ph))
+if ($stripBottom - $stripTop -ge 20) {
+  # No single zoom reads every screen; stop at the first that finds a row of titles.
+  foreach ($zoom in $(if ($stripBottom - $stripTop -lt 80) { 2, 3, 1 } else { 1, 2, 3 })) {
+    $transform = New-Object Windows.Graphics.Imaging.BitmapTransform
+    $transform.ScaledWidth = [uint32]($pw * $zoom)
+    $transform.ScaledHeight = [uint32]($ph * $zoom)
+    $transform.InterpolationMode = [Windows.Graphics.Imaging.BitmapInterpolationMode, Windows.Graphics.Imaging, ContentType = WindowsRuntime]::Cubic
+    $bounds = New-Object Windows.Graphics.Imaging.BitmapBounds
+    $bounds.X = 0
+    $bounds.Y = [uint32]($stripTop * $zoom)
+    $bounds.Width = [uint32]($pw * $zoom)
+    $bounds.Height = [uint32](($stripBottom - $stripTop) * $zoom)
+    $transform.Bounds = $bounds
+    $strip = Await-WinRt ($decoder.GetSoftwareBitmapAsync($bitmap.BitmapPixelFormat, $bitmap.BitmapAlphaMode, $transform, [Windows.Graphics.Imaging.ExifOrientationMode, Windows.Graphics.Imaging, ContentType = WindowsRuntime]::IgnoreExifOrientation, [Windows.Graphics.Imaging.ColorManagementMode, Windows.Graphics.Imaging, ContentType = WindowsRuntime]::DoNotColorManage)) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    # The engine refuses an image wider than its limit; the smaller zooms already ran or will.
+    if ($strip.PixelWidth -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension) { continue }
+    $got = @(Read-OcrLines -Bitmap $strip -OffsetX 0 -OffsetY $stripTop -FullWidth $pw -FullHeight $ph -Zoom $zoom)
+    if ($got.Count -gt $ocrLines.Count) { $ocrLines = $got }
+    if ($ocrLines.Count -ge 3) { break }
+  }
+}
+# Strip lines come first: the pipeline keeps the first of two overlapping boxes.
+$stripLines = $ocrLines
+# In the title row the strip wins: a band line in a column the strip already read is the
+# same title again. Not by text (the band misreads it: "Soul Eaer") and not by box (OCR
+# deskews a row whose middle title wraps, which moves the strip's boxes).
+foreach ($l in @(Read-OcrLines -Bitmap $bitmap -OffsetX 0 -OffsetY 0 -FullWidth $pw -FullHeight $ph -Zoom 1)) {
+  $mx = $l.rect.x + $l.rect.w / 2; $my = ($l.rect.y + $l.rect.h / 2) * $ph
+  $dup = $my -ge $stripTop -and $my -le $stripBottom -and @($stripLines | Where-Object { [Math]::Abs($mx - ($_.rect.x + $_.rect.w / 2)) -le 0.04 }).Count -gt 0
+  if (-not $dup) { $ocrLines += $l }
+}
+foreach ($l in $ocrLines) { Write-Output $l.text }
 $linesPayload = [ordered]@{
   frame = $ocrFrame
   lines = $ocrLines
 }
-Write-Output ('__OT_LINES__' + (ConvertTo-Json -InputObject $linesPayload -Compress -Depth 5))
+# Accented letters survive as \uXXXX whatever the console code page is.
+$linesJson = [regex]::Replace((ConvertTo-Json -InputObject $linesPayload -Compress -Depth 5), '[^\x20-\x7E]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+Write-Output ('__OT_LINES__' + $linesJson)
 # Windows OCR succeeded but recognized no text. Only a genuine game-window
 # capture may claim an empty frame: a black, fallback or failed read is not an
 # empty scan the pick counter can trust.

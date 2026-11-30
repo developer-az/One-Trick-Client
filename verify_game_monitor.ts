@@ -184,6 +184,7 @@ async function run(): Promise<void> {
     {
         const src = (await import('node:fs')).readFileSync('electron/game-monitor.ts', 'utf8');
         const begin = src.slice(src.indexOf('function beginMatch('), src.indexOf('function endGameSession('));
+        ok(!/read\.ids\.length === 0 &&\s*read\.cardsVisible/.test(src), 'the pick cursor is kept even when the pixel gate still says cards');
         ok(begin.includes('resetMayhemMatchState();'), 'beginMatch clears the persisted Mayhem roll for the new match');
     }
 

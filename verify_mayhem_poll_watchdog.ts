@@ -541,12 +541,32 @@ async function main(): Promise<void> {
       const [first, second] = await Promise.all([refreshMayhemBundle(), refreshMayhemBundle()]);
       ok(first.fromNetwork && second.fromNetwork, 'both concurrent callers refreshed');
       ok(first.bundle === second.bundle, 'both concurrent callers share one fetched bundle');
-      ok(calls === 2, `one request pair for two concurrent refreshes (saw ${calls})`);
+      // arammayhem augments + combos, Riot lists + names: one set, not one per caller.
+      ok(calls === 4, `one request set for two concurrent refreshes (saw ${calls})`);
       const written = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as { augments: unknown[] };
       ok(written.augments.length === bundled.augments.length, 'the fetched payload was cached');
     } finally {
       globalThis.fetch = realFetch;
     }
+
+    // 6d-2. Riot's list is optional: an outage there must not cost the refresh.
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('communitydragon')) throw new Error('riot list down');
+      return new Response(JSON.stringify(url.includes('combos') ? apiDocs.combos : apiDocs.augments), { status: 200 });
+    }) as typeof fetch;
+    try {
+      ok((await refreshMayhemBundle()).fromNetwork, "a Riot list outage does not fail the augment refresh");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    // 6d-3. A cache written by an older build lacks the augments this build ships.
+    const older = { ...bundled, augments: bundled.augments.filter((a) => a.id !== 'flashy') };
+    ok(older.augments.length === bundled.augments.length - 1, 'fixture premise: the older cache lacks Flashy');
+    fs.writeFileSync(cacheFile, JSON.stringify(older));
+    resetMayhemBundleMemoryForTest();
+    ok(!!loadMayhemBundle()?.augments.some((a) => a.id === 'flashy'), 'an older cache still gets every augment this build ships');
 
     // 6e. ALL cache rejections are quarantined. An implausible file used to
     // return a bare null, so every 450-1100 ms OCR tick re-read and re-parsed it

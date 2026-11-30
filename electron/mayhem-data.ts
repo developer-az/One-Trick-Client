@@ -5,8 +5,11 @@ import { userDataDir } from './paths';
 import { overlayLog } from './overlay-log';
 import { sanitizeMayhemBundle } from '../src/logic/mayhem/bundleSanitize';
 import {
+  RIOT_AUGMENTS_URL,
+  RIOT_AUGMENT_LISTS_URL,
   refreshMayhemBundleIfStale as runMayhemRefreshPolicy,
   slimMayhemFromApi,
+  withShippedAugments,
   type MayhemBundleMetaLike,
   type MayhemRefreshReason,
 } from '../src/logic/mayhem/remote';
@@ -158,7 +161,9 @@ type MayhemCacheRead =
 /** Sanitize a plausible cache bundle; a structural failure is a rejection, not a throw. */
 function acceptCacheBundle(bundle: MayhemBundle, fromFile: boolean): MayhemCacheRead {
   try {
-    const sanitized = sanitizeMayhemBundle(bundle as TypedMayhemBundle) as MayhemBundle;
+    const own = sanitizeMayhemBundle(bundle as TypedMayhemBundle) as MayhemBundle;
+    // From disk only: the in-memory copy already has them, and this runs on the OCR tick.
+    const sanitized = fromFile ? withShippedAugments(own, readBundled()) : own;
     memory = sanitized;
     return { bundle: sanitized, fromFile };
   } catch (error) {
@@ -214,7 +219,7 @@ function writeCache(bundle: MayhemBundle): boolean {
     );
     return false;
   }
-  memory = bundle;
+  memory = withShippedAugments(bundle, readBundled());
   // A fresh, accepted bundle earns new rejection reports if it later fails.
   loggedCacheRejections.clear();
   try {
@@ -263,8 +268,19 @@ export function resetMayhemBundleMemoryForTest(): void {
 }
 
 async function fetchBundle(): Promise<MayhemBundle> {
-  const [augDoc, comboDoc] = await Promise.all([readJson(AUG_URL), readJson(COMBO_URL)]);
-  const bundle = slimMayhemFromApi(augDoc, comboDoc) as MayhemBundle;
+  // Riot's list is optional: without it the shipped augments still fill the gaps.
+  const optional = (url: string): Promise<unknown> =>
+    readJson(url).catch((error) => {
+      overlayLog('mayhem-riot-list-failed', { error: String(error) });
+      return null;
+    });
+  const [augDoc, comboDoc, lists, riot] = await Promise.all([
+    readJson(AUG_URL),
+    readJson(COMBO_URL),
+    optional(RIOT_AUGMENT_LISTS_URL),
+    optional(RIOT_AUGMENTS_URL),
+  ]);
+  const bundle = slimMayhemFromApi(augDoc, comboDoc, lists, riot) as MayhemBundle;
   if (!isPlausibleMayhemBundle(bundle)) {
     throw new Error(
       `implausible augment payload (${bundle?.augments?.length ?? 0} augments, need ${MIN_PLAUSIBLE_AUGMENTS})`

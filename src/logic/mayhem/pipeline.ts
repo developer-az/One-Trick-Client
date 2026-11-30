@@ -64,6 +64,8 @@ export interface MayhemFrameInput {
 }
 
 const THREE_COLUMNS = [0.33, 0.5, 0.67];
+/** Cards scale with screen height, so a 16:10 screen deals them further apart. */
+const THREE_COLUMNS_16_10 = [0.286, 0.5, 0.714];
 const FOUR_COLUMNS = [0.245, 0.415, 0.585, 0.755];
 const COLUMN_TOLERANCE = 0.03;
 const CARD_BODY_MIN = 8;
@@ -74,6 +76,8 @@ const MIN_CENTER_GAP = 0.12;
 /** A line this much shorter than the title above it is the card tag; measured 0.57-0.83. */
 const TAG_MAX_HEIGHT_RATIO = 0.9;
 const MIN_MATCH_NAME_LENGTH = 4;
+/** A misread short title ("Deft" as "Den") is still a card: it must not sink the two beside it. */
+const MIN_ROW_LENGTH = 3;
 const MIN_FUZZY_SIMILARITY = 0.82;
 /** Two reads of one card may drift this much in Y and still be the same row. */
 const LONE_CARD_Y_DRIFT = 0.02;
@@ -119,6 +123,11 @@ function areAllChampionNames(rows: GeometryRow[]): boolean {
 
 interface GeometryRow {
   text: string;
+  /** The title joined with the shorter line under it: a wrapped title, if that names an augment. */
+  wrapped?: string;
+  /** The first line of a fused stack, and the lines under it. */
+  head?: string;
+  below?: string[];
   centerX: number;
   centerY: number;
   height: number;
@@ -132,7 +141,7 @@ function collapseOverlaps(lines: MayhemFrameLine[]): MayhemFrameLine[] {
   for (const line of lines) {
     const r = line.rect;
     if (![r.x, r.y, r.w, r.h].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) continue;
-    if (r.w <= 0 || r.h <= 0 || line.text.trim().length < MIN_MATCH_NAME_LENGTH) continue;
+    if (r.w <= 0 || r.h <= 0 || line.text.trim().length < 2) continue;
     const overlaps = kept.some((other) => {
       const o = other.rect;
       const xOverlap = Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x);
@@ -171,8 +180,14 @@ function fuseAlignedRows(lines: MayhemFrameLine[]): GeometryRow[] {
     );
     if (neighbor >= 0) {
       const prev = rows[neighbor];
-      if (row.height < prev.height * TAG_MAX_HEIGHT_RATIO) continue;
+      if (row.height < prev.height * TAG_MAX_HEIGHT_RATIO) {
+        prev.wrapped ??= `${prev.text} ${row.text}`;
+        continue;
+      }
       rows[neighbor] = {
+        ...prev,
+        head: prev.head ?? prev.text,
+        below: [...(prev.below ?? []), row.text],
         text: `${prev.text} ${row.text}`.trim(),
         centerX: (prev.centerX + row.centerX) / 2,
         centerY: (prev.centerY + row.centerY) / 2,
@@ -189,11 +204,13 @@ function fuseAlignedRows(lines: MayhemFrameLine[]): GeometryRow[] {
 
 /** Rows in the shop's name row that snap to a 3- or 4-card column layout. */
 function cardGeometry(lines: MayhemFrameLine[]): GeometryRow[] {
+  // Short text counts only as part of a title ("Upgrade Sundered" / "Sky"), never as one.
   const nameRows = fuseAlignedRows(collapseOverlaps(lines)).filter(
-    (row) => row.centerY >= NAME_ROW_MIN_Y && row.centerY <= NAME_ROW_MAX_Y
+    (row) => row.text.length >= MIN_ROW_LENGTH && row.centerY >= NAME_ROW_MIN_Y && row.centerY <= NAME_ROW_MAX_Y
   );
   const layouts: Array<{ columns: readonly number[]; rows: GeometryRow[] }> = [
     { columns: THREE_COLUMNS, rows: [] },
+    { columns: THREE_COLUMNS_16_10, rows: [] },
     { columns: FOUR_COLUMNS, rows: [] },
   ];
   for (const row of nameRows) {
@@ -257,12 +274,26 @@ function matchRow(text: string, augments: MayhemAugment[]): MatchCandidate | nul
   if (name.length < MIN_MATCH_NAME_LENGTH) return null;
   let best: MatchCandidate | null = null;
   for (const aug of augments) {
-    const score = fuzzyNameScore(name, aug.name);
+    // Riot names quests both with and without the prefix; the card may show either.
+    const score = Math.max(fuzzyNameScore(name, aug.name), fuzzyNameScore(name, aug.name.replace(/^Quest: /, '')),
+      // OCR splits letters apart ("E u reka").
+      fuzzyNameScore(name.replace(/ /g, ''), normalizeName(aug.name).replace(/ /g, '')));
     if (score < MIN_FUZZY_SIMILARITY) continue;
     const candidate = { aug, score };
     if (!best || preferCandidate(candidate, best)) best = candidate;
   }
   return best;
+}
+
+/** The title as read, or joined with the line under it when that is the better name. */
+function matchTitle(row: GeometryRow, augments: MayhemAugment[]): MatchCandidate | null {
+  const plain = matchRow(row.text, augments);
+  const joined = row.wrapped ? matchRow(row.wrapped, augments) : null;
+  const best = joined && (!plain || joined.score > plain.score) ? joined : plain;
+  if (best || !row.head) return best;
+  // A short title ("RISE") is no taller than its tag, so they fused. Lines under a title
+  // name no augment; a stacked list's do, and stays rejected.
+  return row.below?.some((text) => matchRow(text, augments)) ? null : matchRow(row.head, augments);
 }
 
 /**
@@ -297,7 +328,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
         reasons: ['lone-card-ignored'],
       };
     }
-    const hit = matchRow(rows[0].text, augments);
+    const hit = matchTitle(rows[0], augments);
     if (!hit) {
       state.pending = null;
       return {
@@ -332,7 +363,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   const rowHits: Array<string | null> = [];
   const unmatchedRows: GeometryRow[] = [];
   for (const row of rows.slice(0, MAX_CARDS)) {
-    const hit = matchRow(row.text, augments);
+    const hit = matchTitle(row, augments);
     if (hit && !knownIds.includes(hit.aug.id)) {
       knownIds.push(hit.aug.id);
       rowHits.push(hit.aug.id);

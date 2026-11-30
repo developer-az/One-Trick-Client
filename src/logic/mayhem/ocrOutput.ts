@@ -164,7 +164,9 @@ function parseFrame(value: unknown): Frame | null {
 function linesFromJson(json: string): { lines: NonNullable<MayhemOcrOutput['lines']>; frame: Frame } | null {
   let raw: unknown;
   try {
-    raw = JSON.parse(json);
+    // One stray control byte must not cost the whole scan.
+    // eslint-disable-next-line no-control-regex
+    raw = JSON.parse(json.replace(/[\u0000-\u001f]/g, ' '));
   } catch {
     return null;
   }

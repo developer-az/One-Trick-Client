@@ -70,6 +70,11 @@ export const MAX_DISCOVERY_EMPTY_BURSTS = 2;
  * One empty frame can be an OCR miss; two at the fast poll (~1.1 s) cannot.
  */
 export const MAYHEM_CARDS_GONE_SCANS_REQUIRED = 2;
+/**
+ * The pixel gate reports cards on dark and busy maps that have none, which held the
+ * panel open for the rest of the match. This many scans without a title overrule it.
+ */
+export const MAYHEM_NO_TITLE_SCANS_REQUIRED = 3;
 /** Minimum time since the last accepted roll before the gone streak may purge. */
 export const MAYHEM_CARDS_GONE_GRACE_MS = 1_500;
 
@@ -178,6 +183,8 @@ export interface MayhemMonitorState {
   lastOfferAt: number;
   /** Consecutive trusted frames whose pixel gate saw no cards at all. */
   cardsGoneScans: number;
+  /** Trusted scans in a row on which OCR found no card title, whatever the pixel gate says. */
+  noTitleScans: number;
   discovery: MayhemDiscoveryState;
 }
 
@@ -191,6 +198,7 @@ export function createMayhemMonitorState(): MayhemMonitorState {
     candidateScans: 0,
     lastOfferAt: 0,
     cardsGoneScans: 0,
+    noTitleScans: 0,
     discovery: {
       burstStartedAt: null,
       lastScanAt: 0,
@@ -512,11 +520,14 @@ export async function runMayhemMonitorScan(
     // The counter may also read a pixel-confirmed "cards gone" frame: that is
     // the only post-selection frame the pipeline will ever produce with junk
     // text on screen. It still refuses a fallback/background/black frame.
-    if (usable || pixelCardsGone) {
+    const titleSeen = read.frameDisplayCount > 0 || read.ids.length > 0;
+    next.noTitleScans = trustedTarget && !titleSeen ? next.noTitleScans + 1 : 0;
+    const titlesGone = next.noTitleScans >= MAYHEM_NO_TITLE_SCANS_REQUIRED;
+    if (usable || pixelCardsGone || titlesGone) {
       next.counter = observeMayhemPickScan(next.counter, {
         offerCount: proofOffers,
         isDead: input.isDead,
-        foreground: targetCapture || pixelCardsGone,
+        foreground: targetCapture || pixelCardsGone || titlesGone,
         blackFrame: read.blackFrame,
         liveAugmentIds: input.liveAugmentIds,
         hasDisplayedOffers: read.frameDisplayCount > 0,
@@ -547,7 +558,7 @@ export async function runMayhemMonitorScan(
     // Card evidence resets the gone streak. The pixel gate is authoritative
     // when it ran; geometry rows cover scripts that do not report it.
     const cardEvidence =
-      read.cardsVisible === true || read.frameDisplayCount > 0 || read.ids.length > 0;
+      titleSeen || (read.cardsVisible === true && !titlesGone);
     next.cardsGoneScans = trustedTarget && !cardEvidence ? next.cardsGoneScans + 1 : 0;
     if (discovery && usable && offers > 0) next.discovery.burstOffers += offers;
     if (discovery && usable && offers >= MAYHEM_DISCOVERY_MIN_OFFERS) {

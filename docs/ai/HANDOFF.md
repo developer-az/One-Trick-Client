@@ -336,3 +336,16 @@ Anthony's decision: no more `1.7.1-test.N` pre-release per small patch.
 - Seen in the photos, not fixed: the minimap frame is offset from the real minimap on that PC.
 - `smoke:e2e` no longer edits app-settings.json and restores mayhem-owned.json.
 - Corrections to earlier notes/messages: smoke check counts were 19 (beta.2) and 23 (beta.3), not 23 and 29; "every new check failed on the old code" was wrong (the owned-items and wrong-champion/mode checks passed there too); Ezreal's fourth item was Spear of Shojin.
+
+## 2026-11-29 - 1.8.0-beta.5: tests that notice breakage; every theme, size and current augment
+
+- Asked: make sure the tests work, for every theme and the latest augments. They did not: 30 deliberate breaks, the quick tests noticed 10. Each survivor got a check; now 30 of 30.
+- Correction: "219 of 225" (beta.4 entry) used one layout, one background and an incomplete list. A full sweep of that reader named about 62% at 1080p and 0% at 16:10. Calling the colour/blank OCR result a photo artefact was wrong.
+- Real causes found and fixed:
+  1. Windows OCR can return nothing for the whole band (the user's photo 2 does). The title row is now read on its own first, at up to three zooms.
+  2. A bullet in any OCR line reached the app as raw 0x07 (console code page), made the JSON invalid and dropped every line. Cleaned at the source; the parser tolerates it too.
+  3. The pixel gate says "cards" on dark and busy maps with none, so the panel never closed. Three trusted scans without a title now overrule it.
+  4. Wrapped titles, titles no taller than their tag, split letters, 16:10 spacing, quests without "Quest:", one misread title sinking the roll, OCR deskewing a row.
+  5. The list came only from arammayhem.com. Riot's `augment-lists.json` (KIWI + KIWI_JADE) adds 19 + 52 missing ones (286 total); they have no pick data and say so. Runtime refresh merges them too; a Riot outage or older cache loses nothing.
+- Gates: `verify:mayhem-sweep-quick` (13 s, real OCR) and `verify:mayhem-augment-sources` run in verify:release. `npm run verify:mayhem-sweep` (about 4 min) before every beta: 1,539 screens, 286 augments x 6 themes, 9 sizes, 4-card rolls; also fails when Riot adds an augment we lack. Result: 4,598 of 4,608 named, 0 wrong, 27/27 pick flows.
+- Limits: simulated cards (stand-in font, flat art; 16:10, 21:9 and 4-card spacing are scaled from one 16:9 measurement). Both user photos read 3/3 but are not committed (public repo, private background). Pentakill's own screen and non-English clients are untested. The pixel gate itself is still wrong on most simulated screens; it no longer decides when the panel closes.

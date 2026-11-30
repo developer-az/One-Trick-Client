@@ -281,6 +281,7 @@ if (scenario === 'pure') {
   const ARAM_CORE: [number, string][] = [[6653, "Liandry's Torment"], [3116, "Rylai's Crystal Scepter"], [3089, "Rabadon's Deathcap"]];
   const payloads: Record<string, unknown> = {
     mayhem,
+    hint: { ...mayhem, mayhemOfferIds: [], mayhemVerification: 'unverified', mayhemOcrHint: 'Could not verify (test) - #6' },
     'build-ranked': withBuild(ranked, opgg('Ahri', 'ranked', RANKED_CORE)),
     'build-aram': withBuild(aram, opgg('Ahri', 'aram', ARAM_CORE)),
     // A build for another champion (stale) or the wrong mode must never apply.
@@ -453,6 +454,11 @@ for (const name of ['build-mismatch', 'build-wrong-mode']) {
     ok(!/Shadowflame|Liandry's Torment/.test(r.hudText), `${name}: a build for another champion or mode is ignored (catalog fallback)`);
   }
 }
+
+console.log('--- verify:live-hud: one retry hint ---');
+const hint = runPage('hint');
+const hints = (hint?.hudText?.match(/Could not verify/g) || []).length;
+ok(hints === 1, `"Could not verify" is shown once, not twice (${hints})`);
 
 console.log('--- verify:live-hud: user turned Frames off ---');
 const optout = runPage('optout');
