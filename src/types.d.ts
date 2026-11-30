@@ -97,6 +97,8 @@ declare global {
         autoSpells: boolean;
         /** Record the match and save a clip on a kill, death, or Great play. Off by default. */
         autoClip: boolean;
+        /** Copy the match log database to OneDrive after each game. Off by default. */
+        matchDbOneDrive: boolean;
     /** Dashboard appearance (theme/accent/density/radius/glass/type scale). */
     appearance: AppearanceSettings;
         /** Champions pinned on the orbit rail, in display order (max 6). */

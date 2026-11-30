@@ -9,7 +9,7 @@
 
 export const IN_GAME_PHASES = ['InProgress', 'GameStart', 'Reconnect'] as const;
 
-export const TERMINAL_PHASES = ['WaitingForStats', 'PreEndOfGame', 'EndOfGame'] as const;
+export const TERMINAL_PHASES = ['WaitForStats', 'PreEndOfGame', 'EndOfGame'] as const;
 
 /** Client is back in a menu. These are real, but they can flap for one event. */
 export const OUT_OF_GAME_PHASES = [
@@ -69,6 +69,35 @@ export interface EndMatchInput {
     liveGameTime: number | null;
     /** Last clock we accepted from a successful read. */
     trustedGameTime: number;
+    /** The game itself announced its end (Live Client `GameEnd` event). */
+    gameEnded?: boolean;
+}
+
+/** A clock this far behind the trusted one belongs to another game. */
+export const NEW_GAME_CLOCK_BACK_SEC = 60;
+
+/** The clock jumped back: the match we were following is over and a new one is running. */
+export function liveClockRestarted(liveGameTime: number | null, trustedGameTime: number): boolean {
+    return liveGameTime != null && liveGameTime < trustedGameTime - NEW_GAME_CLOCK_BACK_SEC;
+}
+
+/**
+ * The end screen keeps answering the Live Client for a while: that board must not
+ * start the finished game again. A lower clock, or a moving one, is a real game.
+ */
+export function mayBeginMatch(input: {
+    phase: string | null;
+    gameTime: number;
+    gameEnded: boolean;
+    /** Clock of the match that just ended, null when none did. */
+    endedGameTime: number | null;
+    /** That match ended on its own `GameEnd`. */
+    endedByGame: boolean;
+}): boolean {
+    if (input.gameEnded) return false;
+    if (input.endedGameTime === null || liveClockRestarted(input.gameTime, input.endedGameTime)) return true;
+    if (input.endedByGame) return false;
+    return !isTerminalPhase(input.phase) || liveClockStillRunning(input.gameTime, input.endedGameTime);
 }
 
 /** True when the live clock is still moving, so a phase label cannot end the match. */
@@ -79,10 +108,13 @@ export function liveClockStillRunning(liveGameTime: number | null, trustedGameTi
 
 /**
  * Whether to tear the overlay down.
- * InProgress / GameStart / Reconnect never ends a match, no matter how many Live Client reads fail.
+ * The game's own word (GameEnd, or a restarted clock) outranks the client phase: a
+ * phase stuck on InProgress kept finished matches running. InProgress / GameStart /
+ * Reconnect otherwise hold the match until the game has been silent for 180 s.
  */
 export function shouldEndMatch(input: EndMatchInput): boolean {
-    if (isInGamePhase(input.phase)) return false;
+    if (input.gameEnded || liveClockRestarted(input.liveGameTime, input.trustedGameTime)) return true;
+    if (isInGamePhase(input.phase)) return input.liveSilenceMs >= LIVE_SILENCE_MIDGAME_END_MS;
     if (liveClockStillRunning(input.liveGameTime, input.trustedGameTime)) return false;
 
     if (isTerminalPhase(input.phase)) {
@@ -104,6 +136,8 @@ export function shouldEndMatch(input: EndMatchInput): boolean {
 /** Human-readable reason when `shouldEndMatch` is true — for debug / perf panel. */
 export function describeEndMatchReason(input: EndMatchInput): string | null {
     if (!shouldEndMatch(input)) return null;
+    if (input.gameEnded) return 'game_end';
+    if (liveClockRestarted(input.liveGameTime, input.trustedGameTime)) return 'new_game_clock';
     if (isTerminalPhase(input.phase)) {
         return `terminal_phase:${input.phase ?? 'unknown'} held ${Math.round(input.phaseHeldMs / 1000)}s`;
     }

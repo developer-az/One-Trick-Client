@@ -26,6 +26,7 @@ let clipsQueued = 0;
 let lastClipQueuedAt = 0;
 import {
     describeEndMatchReason,
+    mayBeginMatch,
     isInGamePhase,
 } from './match-lifecycle';
 import { isMatchLoading } from '../src/logic/matchLoading';
@@ -61,6 +62,8 @@ import {
 } from './summoner-tracker';
 import { clipboard } from 'electron';
 import { getAppSettings, type AppSettings } from './app-settings';
+import { copyMatchDbToOneDrive, syncMatchDb } from './match-db';
+import { userDataDir } from './paths';
 import { getMatchHistorySummaries } from './match-history';
 import {
     createOverlayDestroyGate,
@@ -94,12 +97,13 @@ import {
 } from '../src/logic/mayhem/mode';
 import { planMayhemOcr } from '../src/logic/mayhem/augmentSchedule';
 import {
+    MAYHEM_SPAWN_PICK_SECONDS,
     computeMayhemPickPhase,
     resolveMayhemPicksTaken,
     type MayhemPickPhase,
 } from '../src/logic/mayhem/pickPhase';
 import {
-    MAYHEM_REROLL_PICK_WINDOW_MS,
+    MAYHEM_SAME_ROLL_WINDOW_MS,
     readLiveAugmentIds,
     revertMayhemRerollPick,
 } from '../src/logic/mayhem/pickCount';
@@ -1443,7 +1447,11 @@ let mayhemWasDead = false;
 let mayhemLastEventScanId = 0;
 /** How far into the last Live Client event list this scan walked. */
 let mayhemEventScanFrom = 0;
-let mayhemPicksAtWindowOpen = 0;
+let mayhemPicksSeen = 0;
+/** Last tick the player was dead; scanning follows deaths, never the pick estimate alone. */
+let mayhemLastDeadAtMs = 0;
+let mayhemPicksSeenLogged = -1;
+const MAYHEM_AFTER_DEATH_SCAN_MS = 30_000;
 let mayhemPickSessionActive = false;
 /** Page Down with a single OCR hit — allow HUD until timeout or off-screen OCR. */
 let mayhemManualScanUntilMs = 0;
@@ -1674,7 +1682,6 @@ function clearMayhemLiveOffers(): void {
     mayhemOfferIds = [];
     mayhemUnverified = false;
     mayhemVanish = null;
-    mayhemPickedAugmentId = null;
     setMayhemRollIds([]);
     // Drop the engine's display mirror too: a throttled (non-fresh) scan must
     // not resurrect the roll the HUD just cleared.
@@ -1737,11 +1744,45 @@ function shouldRunMayhemAutoOcr(level: number): boolean {
         rearmedAtLevel: mayhemAutoOcrRearmLevel,
     });
     mayhemAutoOcrRearmLevel = gate.rearmedAtLevel;
-    return gate.wanted;
+    // The pick count is an estimate: one phantom pick must not cost the later rolls.
+    return gate.wanted || mayhemRollMayBeOpen();
 }
 
 function mayhemPicksResolved(level: number): number {
     return resolveMayhemPicksTaken(level, getOwnedMayhemAugmentIds(), getMayhemPicksTaken());
+}
+
+/**
+ * One-shot edges. The purge used to run on every tick while alive after a pick, which
+ * took down each later roll the moment it was read.
+ */
+function applyMayhemPickEdges(ownedCount: number, isDead: boolean, prevOpen: boolean): void {
+    if (ownedCount > mayhemPicksSeen) purgeMayhemOffersFromScreen();
+    mayhemPicksSeen = ownedCount;
+    // Each death can open a new roll: a dismissal was for the previous one.
+    if ((mayhemPickPhase.pickWindowOpen && !prevOpen) || (isDead && !mayhemWasDead)) {
+        mayhemUserDismissedUntilMs = 0;
+        mayhemAugmentDismissedAt = 0;
+    }
+    if (isDead !== mayhemWasDead || ownedCount !== mayhemPicksSeenLogged) {
+        mayhemPicksSeenLogged = ownedCount;
+        overlayLog('mayhem-player', {
+            level: lastGoodPayload?.localPlayer?.level ?? 0,
+            dead: isDead,
+            picks: ownedCount,
+            gameTime: Math.round(lastGoodPayload?.gameTime ?? 0),
+        });
+    }
+    if (isDead) mayhemLastDeadAtMs = Date.now();
+    mayhemWasDead = isDead;
+}
+
+/** Rolls open on a death and can stay up past the respawn. */
+function mayhemRollMayBeOpen(): boolean {
+    return (
+        Date.now() - mayhemLastDeadAtMs < MAYHEM_AFTER_DEATH_SCAN_MS ||
+        (lastGoodPayload?.gameTime ?? 0) < MAYHEM_SPAWN_PICK_SECONDS
+    );
 }
 
 function syncMayhemPickPhase(live: LiveClientAllGameData): void {
@@ -1759,22 +1800,7 @@ function syncMayhemPickPhase(live: LiveClientAllGameData): void {
         championStats: live.activePlayer?.championStats,
     });
 
-    if (ownedCount > mayhemPicksAtWindowOpen && !isDead) {
-        mayhemPickPhase = {
-            ...mayhemPickPhase,
-            pickWindowOpen: false,
-            waitingForDeath: false,
-            ocrBurst: false,
-        };
-        purgeMayhemOffersFromScreen();
-    }
-
-    if (mayhemPickPhase.pickWindowOpen && !prevOpen) {
-        mayhemPicksAtWindowOpen = ownedCount;
-        mayhemUserDismissedUntilMs = 0;
-        mayhemAugmentDismissedAt = 0;
-    }
-    mayhemWasDead = isDead;
+    applyMayhemPickEdges(ownedCount, isDead, prevOpen);
     // Live Client owned augments are authoritative when the game exposes them.
     // Arena carries them on the active player; check the player row too, since
     // a Mayhem build may expose them there instead.
@@ -1819,22 +1845,7 @@ function syncMayhemPickPhaseFromPayload(): void {
         championStats: lastGoodPayload.championStats,
     });
 
-    if (ownedCount > mayhemPicksAtWindowOpen && !isDead) {
-        mayhemPickPhase = {
-            ...mayhemPickPhase,
-            pickWindowOpen: false,
-            waitingForDeath: false,
-            ocrBurst: false,
-        };
-        purgeMayhemOffersFromScreen();
-    }
-
-    if (mayhemPickPhase.pickWindowOpen && !prevOpen) {
-        mayhemPicksAtWindowOpen = ownedCount;
-        mayhemUserDismissedUntilMs = 0;
-        mayhemAugmentDismissedAt = 0;
-    }
-    mayhemWasDead = isDead;
+    applyMayhemPickEdges(ownedCount, isDead, prevOpen);
 }
 
 function stopMayhemPoll(): void {
@@ -1852,7 +1863,9 @@ function nextMayhemPollDelayMs(): number {
         return mayhemDiscoveryLive(mayhemMonitorState.discovery, Date.now()) ? 10_000 : 15_000;
     }
     syncMayhemPickPhaseFromPayload();
-    if (mayhemPickPhase.pickWindowOpen) return 900;
+    // A roll that stopped showing titles is being closed: confirm it quickly.
+    if (mayhemOfferIds.length && mayhemMonitorState.noTitleScans > 0) return 500;
+    if (mayhemPickPhase.pickWindowOpen || mayhemOfferIds.length || mayhemRollMayBeOpen()) return 900;
     if (mayhemPickPhase.waitingForDeath) return 4000;
     const level = lastGoodPayload.localPlayer?.level ?? lastGoodPayload.activePlayerLevel ?? 0;
     const plan = planMayhemOcr({
@@ -1875,7 +1888,8 @@ function startMayhemPoll(): void {
     mayhemWasDead = false;
     mayhemLastEventScanId = 0;
     mayhemEventScanFrom = 0;
-    mayhemPicksAtWindowOpen = 0;
+    mayhemPicksSeen = 0;
+    mayhemLastDeadAtMs = 0;
     if (firstPoll) {
         // A new match resets the monitor engine, but a discovery burst (or a
         // manual PageDown result) that the live tick just produced keeps its
@@ -2035,6 +2049,10 @@ async function tickMayhemOcr(): Promise<void> {
     const level = lastGoodPayload.localPlayer?.level ?? lastGoodPayload.activePlayerLevel ?? 0;
     mayhemLastLevel = level;
 
+    // A tick during a read would replace the engine state and throw that read away: on a
+    // PC where a read takes longer than the poll gap, no roll was ever shown.
+    if (isMayhemOcrInFlight()) return;
+
     const bundle = loadMayhemBundle();
     if (!bundle?.augments?.length) {
         overlayLog('mayhem-no-bundle', { level, mode, discovery });
@@ -2068,9 +2086,11 @@ async function tickMayhemOcr(): Promise<void> {
                 : needThirdCard
                   ? 450
                   : mayhemOfferIds.length >= 3
-                    ? 1100
+                    ? mayhemMonitorState.noTitleScans > 0
+                        ? 450
+                        : 850
                     : 750
-            : 1400;
+            : 850;
     } else {
         setMayhemOcrRetainOffers(false);
     }
@@ -2147,7 +2167,7 @@ async function tickMayhemOcr(): Promise<void> {
     // A reroll re-deals the roll the empty gap just retired: within the reroll
     // window a disjoint roll means that gap was the shop refreshing, not a
     // pick. The counter cannot see ahead; undo its count here, once.
-    if (mayhemPickVoidRollIds.length && Date.now() - mayhemPickVoidAtMs > MAYHEM_REROLL_PICK_WINDOW_MS) {
+    if (mayhemPickVoidRollIds.length && Date.now() - mayhemPickVoidAtMs > MAYHEM_SAME_ROLL_WINDOW_MS) {
         mayhemPickVoidRollIds = [];
     }
     if (mayhemPickVoidRollIds.length && mayhemOfferIds.length) {
@@ -2171,7 +2191,7 @@ async function tickMayhemOcr(): Promise<void> {
             }
             mayhemPickVoidRollIds = [];
         } else if (mayhemOfferIds.some((id) => mayhemPickVoidRollIds.includes(id))) {
-            // The same roll is back: a misread, not a new pick level.
+            // One shared card proves neither a reroll nor the same roll.
             mayhemPickVoidRollIds = [];
         }
     }
@@ -2189,6 +2209,7 @@ async function tickMayhemOcr(): Promise<void> {
             : mayhemOfferIds.slice();
         const pickCursor = mayhemVanish?.cursor ?? read?.cursor ?? null;
         if (retiredRoll.length) recordMayhemPickedAugment(retiredRoll, pickCursor);
+        mayhemPicksSeen = mayhemPicksResolved(level);
         // Remember which roll the empty gap retired so a reroll can take the
         // spurious count (and the attributed augment) back.
         mayhemPickVoidRollIds = retiredRoll;
@@ -2261,7 +2282,8 @@ function resetMatchCaches(): void {
     lastSentMomentCueContent = '';
     mayhemOfferIds = [];
     mayhemUnverified = false;
-    mayhemPicksAtWindowOpen = 0;
+    mayhemPicksSeen = 0;
+    mayhemLastDeadAtMs = 0;
     mayhemPickSessionActive = false;
     mayhemManualScanUntilMs = 0;
     mayhemUserDismissedUntilMs = 0;
@@ -2375,7 +2397,11 @@ function phaseHoldMs(phase: string | null): number {
     return phaseSince ? Date.now() - phaseSince : 0;
 }
 
-function considerMatchEnd(liveGameTime: number | null): void {
+/** Clock of the match that last ended, and whether the game announced it (see mayBeginMatch). */
+let endedGameTime: number | null = null;
+let endedByGame = false;
+
+function considerMatchEnd(liveGameTime: number | null, gameEnded = false): void {
     if (!inGame) return;
     const phase = lcuSocket.phase;
     const silenceMs = lastLiveProofAt > 0 ? Date.now() - lastLiveProofAt : 0;
@@ -2385,16 +2411,20 @@ function considerMatchEnd(liveGameTime: number | null): void {
         phaseHeldMs: phaseHoldMs(phase),
         liveGameTime,
         trustedGameTime,
+        gameEnded,
     };
     const reason = describeEndMatchReason(input);
     if (reason) {
         lastMatchEndReason = reason;
+        const endedAt = trustedGameTime;
         endGameSession();
+        endedGameTime = endedAt;
+        endedByGame = gameEnded;
     }
 }
 
+// Not a proof of life: the board is a cache that outlives the game (see below).
 function noteLiveClock(gameTime: number): void {
-    lastLiveProofAt = Date.now();
     const prev = trustedGameTime;
     if (Number.isFinite(gameTime) && gameTime > trustedGameTime) {
         trustedGameTime = gameTime;
@@ -2580,6 +2610,8 @@ function maybeKeepOverlayOnTop(): void {
 function beginMatch(live?: LiveClientAllGameData | null): void {
     console.info('[match] started');
     inGame = true;
+    endedGameTime = null;
+    endedByGame = false;
     resetQueueRead();
     // A live board arrived: the load screen is over, no hide (this is a match).
     exitPrematchLoading('match-start', false);
@@ -2775,10 +2807,28 @@ function syncMayhemPollForMode(signals: {
     stopMayhemPoll();
 }
 
+/** File the finished matches' logs in matches.db (and copy it to OneDrive if the player asked). */
+export async function saveMatchDb(): Promise<void> {
+    try {
+        const dir = userDataDir();
+        const added = await syncMatchDb(dir);
+        const copied = getAppSettings().matchDbOneDrive ? copyMatchDbToOneDrive(dir) : null;
+        if (added || copied) overlayLog('match-db', { added, copied: !!copied });
+    } catch (error) {
+        overlayLog('match-db-failed', { error: String(error) });
+    }
+}
+
+/** The log is written a second behind; read it once that is done. */
+function saveMatchDbSoon(): void {
+    setTimeout(() => void saveMatchDb(), 4_000).unref?.();
+}
+
 function endGameSession(): void {
     if (!inGame) return;
     console.info('[match] ended', lastMatchEndReason || '(manual)');
-    overlayLog('match-end', { reason: lastMatchEndReason || 'manual' });
+    overlayLog('match-end', { gameTime: Math.round(trustedGameTime), phase: lcuSocket.phase ?? 'none', reason: lastMatchEndReason || 'manual' });
+    saveMatchDbSoon();
     inGame = false;
     // The board cached from the finished game would let a late live tick (or a
     // poll still in flight) restart the whole match lifecycle via beginMatch
@@ -2862,10 +2912,14 @@ async function liveTick(): Promise<void> {
         if (live) {
             const gameTime = live.gameData?.gameTime ?? 0;
             const wasInGame = inGame;
-            if (!wasInGame) beginMatch(live);
+            const gameEnded = !!live.events?.Events?.some((e) => e.EventName === 'GameEnd');
+            if (!wasInGame) {
+                if (!mayBeginMatch({ phase, gameTime, gameEnded, endedGameTime, endedByGame })) return;
+                beginMatch(live);
+            }
             // Decide before noteLiveClock updates the trusted clock, so an
             // advancing game cannot look frozen on the same tick.
-            considerMatchEnd(gameTime);
+            considerMatchEnd(gameTime, gameEnded);
             if (!inGame) return;
             noteLiveClock(gameTime);
 
@@ -2929,7 +2983,10 @@ async function liveTick(): Promise<void> {
         const clock = readLiveClock();
         liveReadsTotal += 1;
         if (clock) {
-            if (!inGame) beginMatch();
+            if (!inGame) {
+                if (!mayBeginMatch({ phase, gameTime: clock.gameTime, gameEnded: false, endedGameTime, endedByGame })) return;
+                beginMatch();
+            }
             considerMatchEnd(clock.gameTime);
             if (!inGame) return;
             noteLiveClock(clock.gameTime);
@@ -2967,6 +3024,7 @@ function onPhase(phase: string | null): void {
     // Start the hold timer. The next live tick decides, so a phase label is
     // never judged without a chance to see whether the game clock is moving.
     phaseHoldMs(phase);
+    overlayLog('phase', { phase: phase ?? 'none', inGame });
     // A phase change may mean a different game: start a fresh queue read and
     // drop owned augments left over from a finished match / previous pick.
     resetQueueRead();
@@ -3039,6 +3097,8 @@ export function startGameMonitor(): void {
     lcuSocket.start();
     overlayWindowCreatedUnsubscribe = onOverlayWindowCreated(handleOverlayWindowCreated);
     setOverlayPageReadyHandler(handleOverlayPageReady);
+    // A match the app was closed in.
+    saveMatchDbSoon();
     // Catch a match that is already running when the app opens.
     void liveTick().finally(scheduleLive);
 }

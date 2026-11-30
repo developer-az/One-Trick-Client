@@ -76,7 +76,7 @@ ok(isPrematchLoadingPhase('GameStart', false), 'GameStart enters pre-match loadi
 ok(isPrematchLoadingPhase('InProgress', false), 'InProgress with no live board enters pre-match loading');
 ok(!isPrematchLoadingPhase('InProgress', true), 'InProgress after beginMatch does not re-enter loading');
 ok(!isPrematchLoadingPhase('GameStart', true), 'a running match owns the overlay even on a GameStart label');
-for (const phase of ['None', 'Lobby', 'ChampSelect', 'EndOfGame', 'WaitingForStats', 'Reconnect', null]) {
+for (const phase of ['None', 'Lobby', 'ChampSelect', 'EndOfGame', 'WaitForStats', 'Reconnect', null]) {
     ok(!isPrematchLoadingPhase(phase, false), `${phase ?? '(null)'} is not pre-match loading`);
 }
 

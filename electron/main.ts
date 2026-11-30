@@ -37,6 +37,7 @@ import {
     refreshLiveCadence,
     triggerManualMayhemOcrFromHotkey,
     dismissMayhemAugmentPanelFromHotkey,
+    saveMatchDb,
     isAramFamilyMatchActive,
 } from './game-monitor';
 import { routeHotkey, type HotkeyRoute } from '../src/logic/mayhem/hotkey';
@@ -612,6 +613,7 @@ app.whenReady().then(() => {
         }
         if (before.overlayHoldToShow !== result.settings.overlayHoldToShow) refreshOverlayVisibility();
         if (before.overlayHideFromCapture !== result.settings.overlayHideFromCapture) refreshOverlayCaptureProtection();
+        if (!before.matchDbOneDrive && result.settings.matchDbOneDrive) void saveMatchDb();
         if (before.autoClip !== result.settings.autoClip) {
             syncAutoClip(result.settings.autoClip, result.settings.autoClip && isCurrentlyInGame());
         }

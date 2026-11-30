@@ -243,6 +243,9 @@ async function main(): Promise<void> {
     ok(!late.reverted && late.state.picksTaken === 1, 'a real next-level roll after the window still counts');
     const overlap = revertMayhemRerollPick(counter, ROLL_A, [ROLL_A[0], ROLL_B[0]], 1500);
     ok(!overlap.reverted && overlap.state.picksTaken === 1, 'an overlapping roll is not a reroll');
+    const same = revertMayhemRerollPick(counter, ROLL_A, ROLL_A, 30_000);
+    ok(same.reverted && same.state.picksTaken === 0, 'the same roll coming back 30 s later was hidden, not picked');
+    ok(!revertMayhemRerollPick(counter, ROLL_A, ROLL_A, 130_000).reverted, 'the same cards minutes later are a later roll');
 
     // Patch day: the next shop is three titles the bundle does not know. They
     // are trivially disjoint from a known roll, but a placeholder is a guess,

@@ -28,7 +28,7 @@ export function formatRiotId(
 
 const QUEUE_PHASES = new Set(['Matchmaking', 'ReadyCheck']);
 const GAME_PHASES = new Set(['InProgress', 'Reconnect']);
-const POST_PHASES = new Set(['WaitingForStats', 'PreEndOfGame', 'EndOfGame']);
+const POST_PHASES = new Set(['WaitForStats', 'PreEndOfGame', 'EndOfGame']);
 
 /** Single source of truth for "what is the app doing", shown everywhere. */
 export function leagueStatus(league: LeagueState, draft: DraftState): LeagueStatus {

@@ -249,6 +249,8 @@ export interface AppSettings {
      * Off by default: a desktop capture costs frames even at 12fps.
      */
     autoClip: boolean;
+    /** Copy the match log database to OneDrive after each game. Off: nothing leaves this PC. */
+    matchDbOneDrive: boolean;
     /** Dashboard appearance (theme/accent/density/radius/glass/type scale). */
     appearance: AppearanceSettings;
     /**
@@ -269,6 +271,7 @@ const DEFAULTS: AppSettings = {
     autoImport: true,
     autoSpells: false,
     autoClip: false,
+    matchDbOneDrive: false,
     appearance: APPEARANCE_DEFAULTS,
     pinnedChampions: [],
     pet: PET_DEFAULTS,

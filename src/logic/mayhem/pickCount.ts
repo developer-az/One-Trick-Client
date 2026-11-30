@@ -6,7 +6,7 @@
  * while without ever opening the shop. A pick is only counted when
  *   - the Live Client reports the owned augments (authoritative), or
  *   - offers were read in ≥2 consecutive scans and then gone for ≥2
- *     consecutive scans, while alive, from a trusted game-window capture
+ *     consecutive scans, from a trusted game-window capture
  *     (`isTrustedMayhemFrame`) with a non-black frame.
  */
 
@@ -104,7 +104,8 @@ export function observeMayhemPickScan(
     if (scan.hasDisplayedOffers) return state;
     const emptyScans = state.emptyScans + 1;
     const offersWereUp = state.offerScans >= MAYHEM_PICK_OFFER_SCANS_REQUIRED;
-    if (offersWereUp && emptyScans >= MAYHEM_PICK_EMPTY_SCANS_REQUIRED && !scan.isDead) {
+    // Dead or alive: every roll after the first is chosen while dead.
+    if (offersWereUp && emptyScans >= MAYHEM_PICK_EMPTY_SCANS_REQUIRED) {
       return { picksTaken: state.picksTaken + 1, offerScans: 0, emptyScans: 0 };
     }
     return { picksTaken: state.picksTaken, offerScans: state.offerScans, emptyScans };
@@ -122,6 +123,12 @@ export function observeMayhemPickScan(
  * disjoint roll that appears inside this window cannot be the new pick level.
  */
 export const MAYHEM_REROLL_PICK_WINDOW_MS = 8000;
+
+/**
+ * The cards can be hidden with the blue button (or missed) and come back: while two of
+ * them are the same, nothing was picked. Longer than any hide, shorter than four levels.
+ */
+export const MAYHEM_SAME_ROLL_WINDOW_MS = 120_000;
 
 /**
  * Undo a pick that a reroll's empty gap produced.
@@ -150,10 +157,10 @@ export function revertMayhemRerollPick(
   if (nextRollIds.every((id) => isUnknownMayhemAugmentId(id))) return { state, reverted: false };
   if (previousRollIds.every((id) => isUnknownMayhemAugmentId(id))) return { state, reverted: false };
   if (!Number.isFinite(elapsedSincePickMs)) return { state, reverted: false };
-  if (elapsedSincePickMs < 0 || elapsedSincePickMs > MAYHEM_REROLL_PICK_WINDOW_MS) {
-    return { state, reverted: false };
-  }
-  if (nextRollIds.some((id) => previousRollIds.includes(id))) return { state, reverted: false };
+  const shared = nextRollIds.filter((id) => previousRollIds.includes(id) && !isUnknownMayhemAugmentId(id)).length;
+  if (shared === 1 || elapsedSincePickMs < 0) return { state, reverted: false };
+  const window = shared ? MAYHEM_SAME_ROLL_WINDOW_MS : MAYHEM_REROLL_PICK_WINDOW_MS;
+  if (elapsedSincePickMs > window) return { state, reverted: false };
   return {
     state: { ...state, picksTaken: state.picksTaken - 1 },
     reverted: true,

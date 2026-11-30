@@ -235,7 +235,7 @@ dead = scan(dead, 3);
 dead = scan(dead, 3);
 dead = scan(dead, 0, { isDead: true });
 dead = scan(dead, 0, { isDead: true });
-ok(dead.picksTaken === 0, 'death-screen frames never count a pick');
+ok(dead.picksTaken === 1, 'a pick made while dead counts: every roll after the first is chosen dead');
 
 let missed = createMayhemPickCounterState();
 missed = scan(missed, 3);

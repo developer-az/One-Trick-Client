@@ -21,7 +21,7 @@ const PHASE_LABEL: Record<string, string> = {
   GameStart: 'Loading',
   InProgress: 'In game',
   Reconnect: 'Reconnecting',
-  WaitingForStats: 'Game over',
+  WaitForStats: 'Game over',
   PreEndOfGame: 'Game over',
   EndOfGame: 'Post game',
 };
@@ -269,6 +269,17 @@ export const PerformanceView: React.FC = () => {
                     label="Auto-clip moments"
                     checked={settings.autoClip}
                     onChange={(v) => update({ autoClip: v })}
+                  />
+                }
+              />
+              <SettingRow
+                title="Copy match log to OneDrive"
+                hint="Every game is saved on this PC in %APPDATA%\One Trick\matches.db (no names or chat). On, a copy goes to the One Trick folder in your OneDrive after each game, so another PC can read it."
+                control={
+                  <Switch
+                    label="Copy match log to OneDrive"
+                    checked={!!settings.matchDbOneDrive}
+                    onChange={(v) => update({ matchDbOneDrive: v })}
                   />
                 }
               />
