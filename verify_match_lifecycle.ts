@@ -10,6 +10,7 @@ import {
     LIVE_SILENCE_MIDGAME_END_MS,
     OUT_OF_GAME_HOLD_MS,
     TERMINAL_PHASE_HOLD_MS,
+    mayBeginMatch,
     shouldEndMatch,
     type EndMatchInput,
 } from './electron/match-lifecycle';
@@ -30,6 +31,20 @@ function decide(input: EndMatchInput): boolean {
     return shouldEndMatch(input);
 }
 
+const RUNNING: EndMatchInput = { phase: 'InProgress', liveSilenceMs: 0, phaseHeldMs: 0, liveGameTime: 900, trustedGameTime: 898 };
+check('a running game does not end', decide(RUNNING) === false);
+check('180 s of silence ends it on a stuck phase', decide({ ...RUNNING, liveGameTime: null, liveSilenceMs: LIVE_SILENCE_MIDGAME_END_MS }) === true);
+check('the GameEnd event ends it whatever the phase and clock say', decide({ ...RUNNING, gameEnded: true }) === true);
+check('a clock that jumped back is another game', decide({ ...RUNNING, liveGameTime: 2 }) === true);
+check('a clock a little behind is the same game', decide({ ...RUNNING, liveGameTime: 890 }) === false);
+const AFTER = { phase: 'InProgress', gameTime: 900, gameEnded: false, endedGameTime: 900, endedByGame: true };
+check('a first match begins', mayBeginMatch({ ...AFTER, endedGameTime: null }) === true);
+check('a board that still says GameEnd begins nothing', mayBeginMatch({ ...AFTER, endedGameTime: null, gameEnded: true }) === false);
+check('the end screen clock begins nothing', mayBeginMatch({ ...AFTER, gameTime: 930 }) === false);
+check('the next game begins', mayBeginMatch({ ...AFTER, gameTime: 3 }) === true);
+check('a frozen clock under an end phase begins nothing', mayBeginMatch({ ...AFTER, endedByGame: false, phase: 'EndOfGame' }) === false);
+check('a moving clock resumes a match that was ended by mistake', mayBeginMatch({ ...AFTER, endedByGame: false, phase: 'EndOfGame', gameTime: 905 }) === true);
+
 check(
     'four live misses with no phase do not end the match',
     decide({
@@ -42,10 +57,10 @@ check(
 );
 
 check(
-    'InProgress never ends, even after minutes of live-client silence',
+    'InProgress holds the match until the game has been silent for 180 s',
     decide({
         phase: 'InProgress',
-        liveSilenceMs: 5 * 60 * 1000,
+        liveSilenceMs: LIVE_SILENCE_MIDGAME_END_MS - 1,
         phaseHeldMs: 5 * 60 * 1000,
         liveGameTime: null,
         trustedGameTime: 10 * 60,
@@ -55,7 +70,7 @@ check(
 check(
     'a terminal phase under the hold does not end the match',
     decide({
-        phase: 'WaitingForStats',
+        phase: 'WaitForStats',
         liveSilenceMs: TICK_MS,
         phaseHeldMs: TERMINAL_PHASE_HOLD_MS - 1,
         liveGameTime: null,
@@ -237,18 +252,18 @@ const falseTerminal: Array<{ ms: number; phase: string | null; live: number | nu
 for (let ms = 0; ms <= 20_000; ms += TICK_MS) {
     falseTerminal.push({
         ms,
-        phase: ms >= 5_000 ? 'WaitingForStats' : 'InProgress',
+        phase: ms >= 5_000 ? 'WaitForStats' : 'InProgress',
         live: ms / 1000,
     });
 }
-playScript('false WaitingForStats with a moving clock', falseTerminal, false);
+playScript('false WaitForStats with a moving clock', falseTerminal, false);
 
 const realEnd: Array<{ ms: number; phase: string | null; live: number | null }> = [
     { ms: 0, phase: 'InProgress', live: 1800 },
 ];
 const terminalAt = TICK_MS;
 for (let ms = terminalAt; ms <= terminalAt + TERMINAL_PHASE_HOLD_MS + TICK_MS; ms += TICK_MS) {
-    realEnd.push({ ms, phase: 'WaitingForStats', live: null });
+    realEnd.push({ ms, phase: 'WaitForStats', live: null });
 }
 playScript('real post-game phase', realEnd, true);
 

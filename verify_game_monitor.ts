@@ -128,8 +128,8 @@ async function run(): Promise<void> {
     ok(fp1 !== fpBoundary, 'fingerprint updates when crossing 10s time bucket (100s -> 110s)');
 
     // Gold change >= 50 changes fingerprint
-    const pGoldJump = buildOverlayPayload(makeMockBoard({ championName: 'Pyke', gameTime: 102, currentGold: 560 }), 'InProgress');
-    ok(fp1 !== overlayFingerprint(pGoldJump), 'fingerprint updates on gold change >= 50');
+    const pGoldJump = buildOverlayPayload(makeMockBoard({ championName: 'Pyke', gameTime: 102, currentGold: 700 }), 'InProgress');
+    ok(fp1 !== overlayFingerprint(pGoldJump), 'fingerprint updates on gold change >= 150 (coarsened bucket)');
 
     // Level up changes fingerprint
     const pLevelUp = buildOverlayPayload(makeMockBoard({ championName: 'Pyke', gameTime: 102, currentGold: 500, level: 7 }), 'InProgress');
@@ -176,6 +176,17 @@ async function run(): Promise<void> {
     console.log('--- verify:game-monitor: stopGameMonitor cleanup ---');
     stopGameMonitor();
     ok(true, 'stopGameMonitor executes and unregisters cleanly');
+
+    // Regression (2026-11-28): a roll left in mayhem-owned.json by a process that
+    // died mid-match showed as the next match's augment panel until the first
+    // Mayhem poll. Behaviour is proven by scripts/smoke-mayhem-e2e.mjs (M4); this
+    // pins the reset at the match boundary.
+    {
+        const src = (await import('node:fs')).readFileSync('electron/game-monitor.ts', 'utf8');
+        const begin = src.slice(src.indexOf('function beginMatch('), src.indexOf('function endGameSession('));
+        ok(!/read\.ids\.length === 0 &&\s*read\.cardsVisible/.test(src), 'the pick cursor is kept even when the pixel gate still says cards');
+        ok(begin.includes('resetMayhemMatchState();'), 'beginMatch clears the persisted Mayhem roll for the new match');
+    }
 
     if (!process.exitCode) {
         console.log('verify:game-monitor ok');

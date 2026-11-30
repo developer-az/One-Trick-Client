@@ -4,7 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { slimMayhemFromApi } from '../src/logic/mayhem/remote';
+import { RIOT_AUGMENTS_URL, RIOT_AUGMENT_LISTS_URL, slimMayhemFromApi } from '../src/logic/mayhem/remote';
 
 const AUG_URL = 'https://arammayhem.com/data/v1/latest/augments.json';
 const COMBO_URL = 'https://arammayhem.com/data/v1/latest/combos.json';
@@ -17,8 +17,10 @@ async function readJson(url: string): Promise<unknown> {
 }
 
 async function main(): Promise<void> {
-  const [augDoc, comboDoc] = await Promise.all([readJson(AUG_URL), readJson(COMBO_URL)]);
-  const bundle = slimMayhemFromApi(augDoc, comboDoc);
+  const [augDoc, comboDoc, lists, riot] = await Promise.all(
+    [AUG_URL, COMBO_URL, RIOT_AUGMENT_LISTS_URL, RIOT_AUGMENTS_URL].map(readJson)
+  );
+  const bundle = slimMayhemFromApi(augDoc, comboDoc, lists, riot);
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(bundle), 'utf8');
