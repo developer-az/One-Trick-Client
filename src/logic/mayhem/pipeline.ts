@@ -121,6 +121,29 @@ function areAllChampionNames(rows: GeometryRow[]): boolean {
     });
 }
 
+/**
+ * An unmatched row that can never be an augment title: a price or stat line
+ * (the item shop: "2900", "105 Ability Power 40 Magic Resist") or a skin name
+ * (the loading screen: "Infernal Vel'Koz", "Victorious Draven"). Real logs
+ * (1.8.0-beta.5) showed both opening the augment panel as an all-unknown roll,
+ * because the shop always prints "Gold" (shop evidence) and loading portraits
+ * are framed like cards (card pixels). No augment title carries a two-digit
+ * number ("Flash 2" is the only digit in the bundle) or names a champion.
+ */
+export function isJunkPlaceholderTitle(text: string): boolean {
+    if (/\d{2,}/.test(text)) return true;
+    const words = normalizeName(text).split(' ').filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+        if (words[i].length >= 3 && CHAMPION_NAMES.has(words[i])) return true;
+        if (i + 1 < words.length && CHAMPION_NAMES.has(words[i] + words[i + 1])) return true;
+    }
+    return false;
+}
+
+function hasJunkPlaceholder(rows: GeometryRow[]): boolean {
+    return rows.some((row) => isJunkPlaceholderTitle(row.text));
+}
+
 interface GeometryRow {
   text: string;
   /** The title joined with the shorter line under it: a wrapped title, if that names an augment. */
@@ -388,7 +411,8 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     knownIds.length >= 2 &&
     knownIds.length === requiredCards - 1 &&
     unmatchedRows.length === 1 &&
-    !areAllChampionNames(unmatchedRows)
+    !areAllChampionNames(unmatchedRows) &&
+    !hasJunkPlaceholder(unmatchedRows)
   ) {
     const placeholderIds = unmatchedRows.map((row) => unknownMayhemAugmentId(row.text));
     let placeholderIndex = 0;
@@ -406,6 +430,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     knownIds.length >= 1 &&
     knownIds.length + unmatchedRows.length === requiredCards &&
     !areAllChampionNames(unmatchedRows) &&
+    !hasJunkPlaceholder(unmatchedRows) &&
     input.cardsVisible === true &&
     hasAlignedCardPixels(rows, input.cardSlots)
   ) {
@@ -432,6 +457,14 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     return {
       ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
       reasons: ['all-champion-names'],
+    };
+  }
+  // Shop prices / item stats / loading-screen skin names: never a roll, whatever
+  // shop chrome or card-like pixels surround them.
+  if (hasJunkPlaceholder(rows.slice(0, MAX_CARDS))) {
+    return {
+      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+      reasons: ['all-unknown-junk-title'],
     };
   }
   // Only a known Mayhem match may show unknown rows as display-only placeholders.

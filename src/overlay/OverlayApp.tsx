@@ -1600,6 +1600,23 @@ export const OverlayApp: React.FC = () => {
     window.electronAPI?.reportOverlayContent?.(hasAnyContent);
   }, [hasAnyContent]);
 
+  // Coarse summary of what this page draws, logged by the main process on each
+  // change: a shown window with a blank HUD left no trace in overlay.log before.
+  const hudReport = [
+    `phase=${state.loading ? 'loading' : state.inGame ? 'live' : 'idle'}`,
+    `slot=${slot ? `${slot.id}/${slot.mode}` : 'none'}`,
+    `mode=${inMayhem ? 'mayhem' : inAram ? 'aram' : 'rift'}`,
+    `content=${slotHasContent ? 1 : 0}`,
+    `handoffHidden=${hudHiddenForHandoff ? 1 : 0}`,
+    `frames=${hudModules.frames ? 1 : 0}`,
+    `sums=${(state.enemyBotSummoners?.length ?? 0) > 0 ? 1 : 0}`,
+    `buy=${championProfileKnown && hudModules.buy && buyQueue.length > 0 ? 1 : 0}`,
+    `mayhemPanel=${mayhemPanelActive ? 1 : 0}`,
+  ].join(' ');
+  useEffect(() => {
+    window.electronAPI?.reportOverlayHud?.(hudReport);
+  }, [hudReport]);
+
   if (state.loading) {
     // Your loading-screen portrait, only when the side AND the index came from
     // the gameflow session: a champ-select-only slot has no side, so the pet

@@ -8,13 +8,20 @@
 # ffmpeg — auto-clipping is unavailable in test builds), testBuildLabel and
 # overlayBackend stamped into the packaged package.json so the app
 # identifies itself and selects the overlay backend, then gh release.
+#
+# The installer (One.Trick.Setup.<version>.exe) is built and published next to
+# the zip. Zip-only betas never replaced the installed copy, so the Start-menu
+# and desktop shortcuts kept launching an old build (on the League PC every game
+# from 2026-12-02 ran 1.7.1-test.17 while 1.8.0-beta.6 was "current").
+# -ZipOnly restores the old zip-only behaviour.
 param(
     [string]$Label = 'native-overlay',
     [string]$Tag = 'test-native-overlay-20261111',
     [string]$Backend = 'native',
     [string]$Version = '',
     [string]$NotesFile = '',
-    [switch]$NoPublish
+    [switch]$NoPublish,
+    [switch]$ZipOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -35,10 +42,14 @@ Step 'presenter build' { npm run build:presenter }
 # package.json via extraMetadata (the same mechanism as the earlier test
 # builds — the source file is untouched).
 try {
-    node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const b={...p.build};b.win={...b.win,target:['zip']};b.extraResources=(b.extraResources||[]).filter(r=>!(r.from||'').includes('ffmpeg'));b.extraMetadata={testBuildLabel:'$Label',overlayBackend:'$Backend'};if('$Version')b.extraMetadata.version='$Version';fs.writeFileSync('build-scratch.json',JSON.stringify(b,null,2))"
+    node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));const b={...p.build};b.win={...b.win,target:$(if ($ZipOnly) { "['zip']" } else { "['zip','nsis']" })};b.extraResources=(b.extraResources||[]).filter(r=>!(r.from||'').includes('ffmpeg'));b.extraMetadata={testBuildLabel:'$Label',overlayBackend:'$Backend'};if('$Version')b.extraMetadata.version='$Version';fs.writeFileSync('build-scratch.json',JSON.stringify(b,null,2))"
     if ($LASTEXITCODE -ne 0) { throw 'scratch config failed' }
 
-    Step 'electron-builder (zip, no ffmpeg)' { npx electron-builder --config build-scratch.json --win zip }
+    if ($ZipOnly) {
+        Step 'electron-builder (zip, no ffmpeg)' { npx electron-builder --config build-scratch.json --win zip }
+    } else {
+        Step 'electron-builder (zip + installer, no ffmpeg)' { npx electron-builder --config build-scratch.json --win zip nsis }
+    }
 } finally {
     Remove-Item 'build-scratch.json' -ErrorAction SilentlyContinue
 }
@@ -46,6 +57,12 @@ try {
 $version = if ($Version) { $Version } else { (Get-Content 'package.json' -Raw | ConvertFrom-Json).version }
 $zip = "release/One.Trick.$version.zip"
 if (-not (Test-Path $zip)) { throw "expected artifact missing: $zip" }
+$assets = @($zip)
+if (-not $ZipOnly) {
+    $setup = "release/One.Trick.Setup.$version.exe"
+    if (-not (Test-Path $setup)) { throw "expected artifact missing: $setup" }
+    $assets += $setup
+}
 
 $notes = @"
 Test build: native overlay remake. The HUD is rendered offscreen by Chromium and presented by onetrick-presenter.exe, a plain Win32 layered window — Chromium no longer owns an on-screen window, so the DWM/MPO presentation path is out of the picture. Locked mode uses the native presenter; unlocked/align still use the Electron window.
@@ -58,6 +75,6 @@ Auto-clipping unavailable in this build (no ffmpeg). Recorder unchanged, not inc
 "@
 
 if ($NotesFile -and (Test-Path $NotesFile)) { $notes = Get-Content $NotesFile -Raw }
-if ($NoPublish) { Write-Host "Built $zip (not published)"; return }
-Step 'publish pre-release' { gh release create $Tag --prerelease --title "Test build $Tag" --notes $notes $zip }
-Write-Host "Done: pre-release $Tag published with $zip"
+if ($NoPublish) { Write-Host "Built $($assets -join ', ') (not published)"; return }
+Step 'publish pre-release' { gh release create $Tag --prerelease --title "Test build $Tag" --notes $notes @assets }
+Write-Host "Done: pre-release $Tag published with $($assets -join ', ')"
