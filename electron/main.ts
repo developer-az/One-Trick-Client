@@ -78,6 +78,7 @@ import {
     overlaySlotFor,
     setOverlayHold,
     noteOverlayHeartbeat,
+    noteOverlayHudReport,
     refreshOverlayVisibility,
     refreshOverlayCaptureProtection,
     holdToShowActive,
@@ -627,6 +628,12 @@ app.whenReady().then(() => {
     ipcMain.on('overlay-slot-content', (event, hasContent: boolean) => {
         if (process.env.ONETRICK_DEBUG) console.info(`[overlay] slot ${event.sender.id} content=${hasContent}`);
         setOverlaySlotContent(event.sender.id, !!hasContent);
+    });
+
+    // What the overlay page is drawing, sent by the page only when it changes.
+    // The window can be shown with a blank HUD; this line is the evidence.
+    ipcMain.on('overlay-hud-report', (event, summary: unknown) => {
+        noteOverlayHudReport(event.sender.id, typeof summary === 'string' ? summary : '');
     });
 
     ipcMain.on('overlay-heartbeat', (event, beat: { frames?: unknown; pageVisible?: unknown } | null) => {

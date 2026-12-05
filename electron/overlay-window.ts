@@ -352,10 +352,32 @@ function syncWindowVisibility(win: BrowserWindow): void {
 }
 
 /** Renderer reports whether it has anything to draw (see OverlayApp). */
+const lastHudReports = new Map<number, string>();
+
+/**
+ * The page's own summary of what it draws (OverlayApp sends it on change).
+ * Logged only when it differs, so a shown-but-blank HUD mid-match is visible
+ * in overlay.log next to match-start / health.
+ */
+export function noteOverlayHudReport(webContentsId: number, summary: string): void {
+    const isNative = isNativeLocked() && windowHasWebContents(osrWin, webContentsId);
+    const isElectron = windowHasWebContents(overlayWin, webContentsId);
+    if (!isNative && !isElectron) return;
+    const clean = summary.replace(/[\r\n]+/g, ' ').slice(0, 300);
+    if (!clean || lastHudReports.get(webContentsId) === clean) return;
+    lastHudReports.set(webContentsId, clean);
+    overlayLog('hud-render', { window: webContentsId, gameLive: matchActive, report: clean });
+}
+
 export function setOverlaySlotContent(webContentsId: number, hasContent: boolean): void {
     const isNative = isNativeLocked() && windowHasWebContents(osrWin, webContentsId);
     const isElectron = windowHasWebContents(overlayWin, webContentsId);
     if (!isNative && !isElectron) return;
+    // During a match the window stays shown whatever the page says, so a
+    // content drop never reached the log. Record each change.
+    if (matchActive && hasContent !== pageHasContent) {
+        overlayLog('slot-content', { window: webContentsId, content: hasContent, gameLive: true });
+    }
     if (hasContent) {
         if (contentGraceTimer) {
             clearTimeout(contentGraceTimer);
@@ -379,6 +401,7 @@ export function setOverlaySlotContent(webContentsId: number, hasContent: boolean
 }
 
 function forgetSlot(webContentsId: number): void {
+    lastHudReports.delete(webContentsId);
     overlayBeats.delete(webContentsId);
     if (contentGraceTimer) {
         clearTimeout(contentGraceTimer);
