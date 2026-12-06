@@ -13,6 +13,8 @@
 # the zip. Zip-only betas never replaced the installed copy, so the Start-menu
 # and desktop shortcuts kept launching an old build (on the League PC every game
 # from 2026-12-02 ran 1.7.1-test.17 while 1.8.0-beta.6 was "current").
+# CI path: pushing a tag vX.Y.Z-beta.N runs .github/workflows/release-beta.yml, which builds the
+# same thing and publishes the pre-release with no manual step; this script is the fallback.
 # -ZipOnly restores the old zip-only behaviour.
 param(
     [string]$Label = 'native-overlay',
