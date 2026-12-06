@@ -21,6 +21,13 @@ export interface MayhemPickCounterState {
   offerScans: number;
   /** Consecutive fresh OCR scans that read no offers. */
   emptyScans: number;
+  /** Known ids of the roll the offer streak is armed on (for a roll replaced with no empty gap). */
+  rollIds?: string[];
+  /** A different, disjoint roll seen on the previous frame and how many frames in a row. */
+  swapIds?: string[];
+  swapScans?: number;
+  /** The scan that produced this state counted its pick from a roll swap, not from a gap. */
+  swapped?: boolean;
 }
 
 export interface MayhemPickScan {
@@ -44,6 +51,8 @@ export interface MayhemPickScan {
    * frame would advance the empty streak and book a phantom pick.
    */
   hasDisplayedOffers?: boolean;
+  /** Bundle-matched ids of this frame only. */
+  offerIds?: string[];
 }
 
 export function createMayhemPickCounterState(picksTaken = 0): MayhemPickCounterState {
@@ -95,7 +104,26 @@ export function observeMayhemPickScan(
   if (scan.blackFrame || !scan.foreground) return state;
 
   if (scan.offerCount >= MAYHEM_PICK_OFFER_SCANS_REQUIRED) {
-    return { picksTaken: state.picksTaken, offerScans: state.offerScans + 1, emptyScans: 0 };
+    const ids = (scan.offerIds ?? []).filter((id) => !isUnknownMayhemAugmentId(id));
+    const armed = state.offerScans >= MAYHEM_PICK_OFFER_SCANS_REQUIRED;
+    const known = state.rollIds ?? [];
+    // Two screens back to back (a roll queued behind the one just picked, a headliner's extra
+    // screen) never show an empty frame. A whole new roll sharing no card with the armed one,
+    // read on two frames in a row, is the next screen: the previous one was picked.
+    if (armed && known.length >= 2 && ids.length >= 2 && !ids.some((id) => known.includes(id))) {
+      const sameCandidate = (state.swapIds ?? []).some((id) => ids.includes(id));
+      const swapScans = sameCandidate ? (state.swapScans ?? 0) + 1 : 1;
+      if (swapScans >= MAYHEM_PICK_OFFER_SCANS_REQUIRED) {
+        return { picksTaken: state.picksTaken + 1, offerScans: MAYHEM_PICK_OFFER_SCANS_REQUIRED, emptyScans: 0, rollIds: ids, swapped: true };
+      }
+      return { ...state, emptyScans: 0, swapIds: ids, swapScans, swapped: false };
+    }
+    return {
+      picksTaken: state.picksTaken,
+      offerScans: state.offerScans + 1,
+      emptyScans: 0,
+      rollIds: ids.length >= 2 && (!armed || known.length < 2 || ids.some((id) => known.includes(id))) ? ids : known,
+    };
   }
 
   if (scan.offerCount === 0) {
