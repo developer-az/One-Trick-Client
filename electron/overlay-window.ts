@@ -5,6 +5,7 @@ import path from 'path';
 import { readLeagueHudScales } from './league-settings';
 import { overlayWindowFaults, overlayWindowWanted } from './overlay-bounds';
 import { overlayLog } from './overlay-log';
+import { lockedBoundsDrift } from './focus-safety';
 import { isWinAlive, safeCall } from './safe-window';
 import { getAppSettings } from './app-settings';
 import { getKeyHookStatus } from './global-key-hook';
@@ -725,6 +726,33 @@ function applyLockedBounds(): void {
 }
 
 
+/**
+ * Electron surface only: re-cover the display after a resolution, DPI or
+ * monitor change (League switching video mode at game start does this). The
+ * native presenter has its own display watcher; this window had none, so it
+ * kept the old bounds until the next show.
+ */
+function reapplyLockedBoundsIfDrifted(reason: string): void {
+    if (isNativeLocked() || !lockedLayout()) return;
+    if (!overlayWin || overlayWin.isDestroyed()) return;
+    const display = overlayDisplay();
+    if (!lockedBoundsDrift(overlayWin.getBounds(), display.bounds)) return;
+    applyLockedBounds();
+    overlayLog('bounds-reapplied', { reason, bounds: `${display.bounds.x},${display.bounds.y},${display.bounds.width}x${display.bounds.height}` });
+}
+
+let electronDisplayWatchInstalled = false;
+function installElectronDisplayWatch(): void {
+    if (electronDisplayWatchInstalled) return;
+    electronDisplayWatchInstalled = true;
+    const onChange = (): void => reapplyLockedBoundsIfDrifted('display-change');
+    screen.on('display-metrics-changed', onChange);
+    screen.on('display-added', onChange);
+    screen.on('display-removed', onChange);
+    powerMonitor.on('resume', onChange);
+    powerMonitor.on('unlock-screen', onChange);
+}
+
 export function isOverlayUserHidden(): boolean {
     return userHidden;
 }
@@ -1201,6 +1229,13 @@ export function createOverlayWindow(): BrowserWindow {
 
     pageHasContent = false;
     overlayLog('created', { kind: 'main' });
+    installElectronDisplayWatch();
+    // Every show/hide path (unlock, align, showOverlay, OS) must refresh the
+    // paint budget: a window hidden once stayed throttled when shown by a path
+    // that never called applyWindowPaintBudget.
+    const budgetWin = overlayWin;
+    budgetWin.on('show', () => applyWindowPaintBudget(budgetWin));
+    budgetWin.on('hide', () => applyWindowPaintBudget(budgetWin));
     assertAlwaysOnTop(overlayWin);
     applyCaptureProtection(overlayWin);
 
@@ -1296,6 +1331,7 @@ export function keepOverlayOnTop(): void {
         logOverlayHealth();
         return;
     }
+    reapplyLockedBoundsIfDrifted('keep-on-top');
     for (const win of overlayWindows()) {
         try {
             syncWindowVisibility(win);

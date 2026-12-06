@@ -1,4 +1,5 @@
 import './configure-app-branding';
+import { applyOverlayCommandLineSwitches, planDashboardAfterGame, planDashboardShow, type DashboardOp } from './focus-safety';
 import {
     app,
     BrowserWindow,
@@ -144,6 +145,7 @@ const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL'];
 // default: One Trick's windows are mostly static, and keeping our compositor
 // off the GPU leaves the whole GPU queue to League.
 loadAppSettings();
+applyOverlayCommandLineSwitches(app.commandLine);
 if (!gpuAccelerationAtLaunch()) {
     app.disableHardwareAcceleration();
 }
@@ -165,14 +167,30 @@ if (!primaryInstance) {
     });
 }
 app.on('second-instance', () => {
-    showDashboard();
+    // A second launch is not a request to leave the game.
+    showDashboard(false);
 });
 
-function showDashboard(): void {
+function runDashboardOps(target: BrowserWindow, ops: DashboardOp[]): void {
+    for (const op of ops) {
+        if (op === 'show') target.show();
+        else if (op === 'showInactive') target.showInactive();
+        else if (op === 'restore') target.restore();
+        else target.focus();
+    }
+}
+
+function showDashboard(userInitiated = true): void {
     if (!win || win.isDestroyed()) return;
-    if (!win.isVisible()) win.show();
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    runDashboardOps(
+        win,
+        planDashboardShow({
+            inGame: isCurrentlyInGame(),
+            visible: win.isVisible(),
+            minimized: win.isMinimized(),
+            userInitiated,
+        })
+    );
 }
 
 function sendToDashboard(channel: string, payload: unknown): void {
@@ -193,10 +211,10 @@ function createTray(): void {
         return;
     }
     tray.setToolTip('One Trick');
-    tray.on('click', showDashboard);
+    tray.on('click', () => showDashboard(true));
     tray.setContextMenu(
         Menu.buildFromTemplate([
-            { label: 'Open One Trick', click: showDashboard },
+            { label: 'Open One Trick', click: () => showDashboard(true) },
             {
                 label: 'Show / hide overlay',
                 click: () => {
@@ -524,11 +542,16 @@ app.whenReady().then(() => {
             } else if (!win.isMinimized()) {
                 win.minimize();
             }
-        } else if (hiddenForMatch) {
+        } else {
+            // showInactive, never restore(): restore activates the dashboard
+            // and can minimise whatever fullscreen window the player is in.
+            const ops = planDashboardAfterGame({
+                hiddenForMatch,
+                minimized: win.isMinimized(),
+                inGame: isCurrentlyInGame(),
+            });
             hiddenForMatch = false;
-            win.showInactive();
-        } else if (win.isMinimized()) {
-            win.restore();
+            runDashboardOps(win, ops);
         }
     });
 
