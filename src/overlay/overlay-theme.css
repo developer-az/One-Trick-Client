@@ -340,14 +340,14 @@ html.overlay-root .hud-buy-step-num {
   position: absolute;
   top: -7px;
   right: -6px;
-  min-width: 13px;
-  height: 13px;
+  min-width: 14px;
+  height: 14px;
   padding: 0 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: calc(9px * var(--ov-fs));
+  font-size: calc(10px * var(--ov-fs));
   line-height: 1;
   font-weight: 700;
   color: var(--ov-text);
@@ -366,10 +366,10 @@ html.overlay-root .hud-buy-next-tag {
   flex: none;
   padding: 2px 4px;
   font-family: var(--font-mono);
-  font-size: calc(7px * var(--ov-fs));
+  font-size: calc(9px * var(--ov-fs));
   line-height: 1;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--ov-champ);
   white-space: nowrap;
   background: rgba(8, 8, 11, 0.96);
@@ -489,7 +489,7 @@ html.overlay-root .hud-respawn--soon .hud-chip {
 html.overlay-root .hud-rail-stack {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 html.overlay-root .hud-rail-card {
@@ -497,7 +497,7 @@ html.overlay-root .hud-rail-card {
   background: rgba(8, 8, 11, 0.48);
   border: 1px solid rgba(212, 216, 222, 0.14);
   border-radius: 5px;
-  padding: 6px 9px 8px;
+  padding: 8px 8px;
   min-width: 0;
   color: var(--ov-text);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
@@ -517,9 +517,9 @@ html.overlay-root .hud-rail-label {
   gap: 8px;
   margin: 0 0 4px;
   font-family: var(--font-display);
-  font-size: clamp(9px, calc(10px * var(--ov-fs)), 13px);
+  font-size: clamp(10px, calc(10.5px * var(--ov-fs)), 13px);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: rgba(212, 216, 222, 0.78);
   min-width: 0;
@@ -529,7 +529,7 @@ html.overlay-root .hud-rail-label-text {
 }
 html.overlay-root .hud-rail-label-meta {
   font-family: var(--font-body);
-  font-size: clamp(9px, calc(9.5px * var(--ov-fs)), 12px);
+  font-size: clamp(11px, calc(11px * var(--ov-fs)), 13px);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--ov-gold);
@@ -542,9 +542,9 @@ html.overlay-root .hud-rail-body {
 }
 html.overlay-root .hud-rail-hint {
   font-family: var(--font-body);
-  font-size: clamp(9px, calc(10px * var(--ov-fs)), 12px);
+  font-size: clamp(11px, calc(11px * var(--ov-fs)), 13px);
   line-height: 1.35;
-  color: rgba(167, 174, 187, 0.82);
+  color: rgba(190, 196, 208, 0.9);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   padding: 1px 4px;
   min-width: 0;
@@ -580,8 +580,8 @@ html.overlay-root .ov-loading-card {
   width: 300px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px 12px;
+  gap: 8px;
+  padding: 12px 16px 12px;
   font-family: var(--font-body);
   min-width: 0;
   pointer-events: none;
@@ -611,9 +611,9 @@ html.overlay-root .ov-pet-body {
   will-change: transform;
 }
 html.overlay-root .ov-loading-eyebrow {
-  font-size: calc(9.5px * var(--ov-fs));
+  font-size: calc(10px * var(--ov-fs));
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ov-text-2);
 }
@@ -628,15 +628,15 @@ html.overlay-root .ov-chrome-text {
   color: transparent;
 }
 html.overlay-root .ov-loading-champ {
-  font-size: calc(17px * var(--ov-fs));
-  line-height: 1.15;
+  font-size: calc(20px * var(--ov-fs));
+  line-height: 1.2;
   white-space: nowrap;
   overflow: clip;
   text-overflow: ellipsis;
   min-width: 0;
 }
 html.overlay-root .ov-loading-sub {
-  font-size: calc(10px * var(--ov-fs));
+  font-size: calc(11px * var(--ov-fs));
   line-height: 1.3;
   color: var(--ov-text-2);
 }
@@ -659,7 +659,7 @@ html.overlay-root .ov-loading-stat:first-child {
 }
 html.overlay-root .ov-loading-value {
   display: block;
-  font-size: calc(16px * var(--ov-fs));
+  font-size: calc(18px * var(--ov-fs));
   font-weight: 700;
   line-height: 1.2;
   color: var(--ov-text);
@@ -667,9 +667,9 @@ html.overlay-root .ov-loading-value {
 }
 html.overlay-root .ov-loading-label {
   display: block;
-  font-size: calc(8.5px * var(--ov-fs));
+  font-size: calc(10px * var(--ov-fs));
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ov-text-2);
 }
@@ -677,13 +677,13 @@ html.overlay-root .ov-loading-label {
 html.overlay-root .ov-form-bar {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 8px;
   margin-top: 4px;
 }
 html.overlay-root .ov-form-seg {
   flex: 1 1 0;
   min-width: 0;
-  border-radius: 1px;
+  border-radius: 2px;
 }
 html.overlay-root .ov-form-seg--win {
   background: var(--ov-champ);
@@ -694,9 +694,9 @@ html.overlay-root .ov-form-seg--loss {
 html.overlay-root .ov-form-axis {
   display: flex;
   justify-content: space-between;
-  font-size: calc(8px * var(--ov-fs));
+  font-size: calc(9px * var(--ov-fs));
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--ov-text-2);
 }
 
