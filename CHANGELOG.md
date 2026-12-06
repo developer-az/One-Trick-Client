@@ -12,7 +12,8 @@
 - The dashboard no longer steals focus from League during a match.
 - The fallback overlay (non-native backend) re-covers the display after a resolution or DPI change.
 - Mayhem: a roll that is queued behind another one no longer loses a pick, and a roll is read within about 0.6 s of a death once you have four picks.
-<!-- BETA-7-VISUAL-POLISH-PLACEHOLDER: add visual-polish bullets here before tagging v1.8.0-beta.7; this comment is invisible in the release notes -->
+- Overlay text is easier to read mid-fight: larger buy tags, step badges and Mayhem verdicts, a bolder best-pick row, and a roomier loading card.
+- Dashboard: the client-closed Home says "Waiting for League", secondary text meets WCAG AA contrast on every theme, and the pet and licence strip no longer overlap scrolled content.
 
 ## 1.7.0
 
