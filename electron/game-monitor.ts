@@ -1775,6 +1775,10 @@ function purgeMayhemOffersFromScreen(): void {
     mayhemMonitorState.candidateScans = 0;
     mayhemOfferScanStreak = 0;
     mayhemOfferFuzzyScore = 0;
+    // The armed roll is retired with its panel: a later roll is a new screen, not a swap.
+    mayhemMonitorState.counter.rollIds = undefined;
+    mayhemMonitorState.counter.swapIds = undefined;
+    mayhemMonitorState.counter.swapScans = 0;
     if (mayhemPickSessionActive) {
         endMayhemPickSession();
     } else {
@@ -1830,6 +1834,11 @@ function applyMayhemPickEdges(ownedCount: number, isDead: boolean, prevOpen: boo
         });
     }
     if (isDead) mayhemLastDeadAtMs = Date.now();
+    // Rolls open on a death. The poll may be asleep (12 s snooze after the fourth pick, 4 s
+    // while waiting for a death): wake it now so the roll is read at once, not up to 12 s late.
+    if (isDead && !mayhemWasDead && mayhemPoll.isRunning() && isMayhemMode(currentMayhemMode())) {
+        mayhemPoll.wake(600);
+    }
     mayhemWasDead = isDead;
 }
 
@@ -2152,6 +2161,7 @@ async function tickMayhemOcr(): Promise<void> {
     }
 
     const scanTicket = beginMayhemScanTicket(mayhemMonitorState);
+    const rollBeforeScan = mayhemOfferIds.slice();
     const scan: { read: MayhemOcrRead | null } = { read: null };
     const result = await runMayhemMonitorScan(
         mayhemMonitorState,
@@ -2255,7 +2265,17 @@ async function tickMayhemOcr(): Promise<void> {
     mayhemOfferScanStreak = result.state.scanStreak;
     mayhemOfferFuzzyScore = result.state.fuzzyScore;
     if (mayhemOfferIds.length) setMayhemRollIds(mayhemOfferIds);
-    if (result.counted > 0) {
+    if (result.counted > 0 && result.state.counter.swapped) {
+        // The next screen replaced the one just picked with no empty frame: count the pick and
+        // credit the retired roll, but the roll on screen now is live. No purge, no reroll undo.
+        setMayhemPicksTaken(result.state.counter.picksTaken);
+        mayhemPickPhase = { ...mayhemPickPhase, picksTaken: result.state.counter.picksTaken };
+        if (rollBeforeScan.length) recordMayhemPickedAugment(rollBeforeScan, read?.cursor ?? null);
+        mayhemPicksSeen = mayhemPicksResolved(level);
+        mayhemPickVoidRollIds = [];
+        mayhemVanish = null;
+        if (!mayhemPickSessionActive) beginMayhemPickSession();
+    } else if (result.counted > 0) {
         setMayhemPicksTaken(result.state.counter.picksTaken);
         mayhemPickPhase = { ...mayhemPickPhase, picksTaken: result.state.counter.picksTaken };
         // The vanish snapshot holds the roll that closed the screen; attribute
