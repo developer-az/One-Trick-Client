@@ -306,7 +306,7 @@ html:not(.overlay-root) ::selection {
   background: #eef0f3;
 }
 .ot-btn-ghost {
-  border-color: transparent;
+  border-color: var(--ot-border);
   background: transparent;
   color: var(--ot-text-2);
 }
@@ -1049,7 +1049,7 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   --ot-surface-3: #212127;
   --ot-text: #e9ebef;
   --ot-text-2: #a4a9b3;
-  --ot-text-3: #6b707a;
+  --ot-text-3: #868c97;
   --ot-border: rgba(214, 219, 228, 0.075);
   --ot-border-strong: rgba(214, 219, 228, 0.15);
   --ot-border-bright: rgba(214, 219, 228, 0.28);
@@ -1064,7 +1064,7 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   --ot-surface-3: #2c231a;
   --ot-text: #ece4db;
   --ot-text-2: #b6a899;
-  --ot-text-3: #7d7166;
+  --ot-text-3: #968a7e;
   --ot-border: rgba(228, 212, 190, 0.08);
   --ot-border-strong: rgba(228, 212, 190, 0.16);
   --ot-border-bright: rgba(228, 212, 190, 0.29);
@@ -1079,7 +1079,7 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   --ot-surface-3: #1d2740;
   --ot-text: #e6ecf7;
   --ot-text-2: #9fb0c9;
-  --ot-text-3: #66748f;
+  --ot-text-3: #8090aa;
   --ot-border: rgba(160, 183, 220, 0.09);
   --ot-border-strong: rgba(160, 183, 220, 0.17);
   --ot-border-bright: rgba(160, 183, 220, 0.3);
@@ -1094,7 +1094,7 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   --ot-surface-3: #2a2240;
   --ot-text: #ece7f5;
   --ot-text-2: #b0a6c8;
-  --ot-text-3: #7a718f;
+  --ot-text-3: #948ba9;
   --ot-border: rgba(200, 190, 235, 0.09);
   --ot-border-strong: rgba(200, 190, 235, 0.17);
   --ot-border-bright: rgba(200, 190, 235, 0.3);
@@ -1109,7 +1109,7 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   --ot-surface-3: #e7e1d6;
   --ot-text: #2b2824;
   --ot-text-2: #5f5a52;
-  --ot-text-3: #8a8378;
+  --ot-text-3: #6e675c;
   --ot-border: rgba(40, 36, 30, 0.1);
   --ot-border-strong: rgba(40, 36, 30, 0.16);
   --ot-border-bright: rgba(40, 36, 30, 0.28);
@@ -2835,9 +2835,10 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
 .ot-shell:not([data-ot-view='home']) .ot-main {
   top: var(--ot-shell-band, var(--ot-main-pad, 240px));
   padding-top: 0;
-  /* Leave the fixed licence line its bottom gutter; content (including the
-   * Profile About card) stops above it at full scroll. */
-  padding-bottom: 28px;
+  /* The scroll container ends above the fixed licence strip, so scrolled text
+   * is clipped cleanly instead of sliding under the line (and the pet). */
+  bottom: 28px;
+  padding-bottom: 16px;
 }
 
 /* ---- Home: exactly the mockup's composition ---- */
@@ -2908,9 +2909,17 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
   text-transform: uppercase;
 }
 .ot-home-caption {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--ot-text-2);
+}
+.ot-home-caption-hint {
+  display: block;
+  max-width: 240px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ot-text-3);
 }
 .ot-home-secondary {
   display: inline-flex;
@@ -3043,7 +3052,12 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
 
 /* Home keeps the pet out of the dock's last card (brief K: nothing overlaps). */
 .ot-shell[data-ot-view='home'] .ot-pet-area {
-  bottom: 148px;
+  bottom: 124px;
+}
+/* Everywhere else the pet rides in the bottom gutter, beside the licence line,
+ * so it never sits on top of readable content. */
+.ot-shell:not([data-ot-view='home']) .ot-pet-area {
+  bottom: -4px;
 }
 
 /* The reference's one primary action is neutral chrome, whatever the accent. */
@@ -3206,4 +3220,15 @@ html:not(.overlay-root)[data-ot-glass-on][data-ot-scrolling] .ot-toast {
 .ot-pin-row.is-manage .ot-pin-manage-hint {
   display: block;
   margin-top: 8px;
+}
+
+
+/* ---- Status dot tone by stage ----
+ * Static on purpose (the design contract allows no looping motion): a dim dot
+ * while League is closed, amber while connecting, the accent otherwise. */
+.ot-shell[data-ot-stage='offline'] .ot-status-dot {
+  background: var(--ot-text-3);
+}
+.ot-shell[data-ot-stage='connecting'] .ot-status-dot {
+  background: var(--ot-amber, #f2b350);
 }
