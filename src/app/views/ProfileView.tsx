@@ -224,7 +224,7 @@ export const ProfileView: React.FC<{
           <div className="ot-profile-note" id="ot-riot-api-note" role="status">
             <IconInfo />
             <p>
-              {keyError || riot?.message || 'Checking…'} The key is stored encrypted on this PC only and is never shown
+              {keyError || riot?.message || 'Checking…'}{/[.!?…]$/.test(keyError || riot?.message || 'Checking…') ? '' : '.'} The key is stored encrypted on this PC only and is never shown
               or logged.
             </p>
           </div>

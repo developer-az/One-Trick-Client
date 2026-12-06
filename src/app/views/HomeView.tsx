@@ -63,7 +63,11 @@ export const HomeView: React.FC<{
   const role = profile.role;
   const gamesPlayed = championRow ? championRow.games : overall.games;
   const winRate = championRow ? championRow.winRate : overall.winRate;
-  const facts = `${role} · ${gamesPlayed} games this season · ${championRow ? pct(winRate) : '—'} wins`;
+  const offline = status.stage === 'offline' || status.stage === 'connecting';
+  const facts =
+    offline && !history.length
+      ? `${role} · season record loads when League opens`
+      : `${role} · ${gamesPlayed} games this season · ${championRow ? pct(winRate) : '—'} wins`;
 
   // Build card: core count + keystone name from the real rune page.
   const planBuild = loadout?.build || plan?.build || null;
@@ -103,7 +107,9 @@ export const HomeView: React.FC<{
         ? 'In match · overlay live'
         : status.stage === 'idle'
           ? `${role} · draft helper ready`
-          : status.short;
+          : status.stage === 'offline'
+            ? 'Waiting for League'
+            : status.short;
 
   return (
     <div className="ot-home">
@@ -125,7 +131,12 @@ export const HomeView: React.FC<{
         <Button variant="primary" size="lg" className="ot-home-primary" onClick={() => onNavigate('loadout')}>
           Open build
         </Button>
-        <div className="ot-home-caption">{caption}</div>
+        <div className="ot-home-caption">
+          {caption}
+          {status.stage === 'offline' ? (
+            <span className="ot-home-caption-hint">Open League of Legends. One Trick connects on its own.</span>
+          ) : null}
+        </div>
         <button type="button" className="ot-home-secondary" onClick={() => onNavigate('draft')}>
           Draft helper <IconArrowRight size={12} />
         </button>
