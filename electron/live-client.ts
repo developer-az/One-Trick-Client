@@ -1,5 +1,6 @@
 import axios from 'axios';
 import https from 'https';
+import net from 'net';
 
 const LIVE_CLIENT_BASE = 'https://127.0.0.1:2999/liveclientdata';
 
@@ -203,6 +204,29 @@ export async function fetchLiveGameClock(): Promise<LiveGameClock | null> {
     }
 }
 
+/**
+ * Is the game process still listening on the Live Client port? A TCP connect
+ * answers in microseconds even when the HTTP side is too busy to respond
+ * (big fights, a hitching game), so it tells "slow" apart from "gone".
+ * Localhost only; nothing is sent.
+ */
+export function probeLiveClientPort(timeoutMs = 600): Promise<boolean> {
+    return new Promise((resolve) => {
+        let settled = false;
+        const socket = net.connect({ host: '127.0.0.1', port: 2999 });
+        const done = (alive: boolean): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            socket.destroy();
+            resolve(alive);
+        };
+        const timer = setTimeout(() => done(false), timeoutMs);
+        socket.once('connect', () => done(true));
+        socket.once('error', () => done(false));
+    });
+}
+
 export async function isLiveClientAvailable(): Promise<boolean> {
     try {
         const response = await axios.get(`${LIVE_CLIENT_BASE}/gamestats`, {
@@ -216,20 +240,69 @@ export async function isLiveClientAvailable(): Promise<boolean> {
     }
 }
 
-export function findLocalPlayer(data: LiveClientAllGameData): LiveClientPlayer | null {
-    const { activePlayer, allPlayers } = data;
-    if (!allPlayers?.length) return null;
+/** The fields the Live Client uses to name the local player. */
+export interface LocalPlayerIdentity {
+    riotId?: string;
+    riotIdGameName?: string;
+    summonerName?: string;
+}
 
-    const activeName = activePlayer?.summonerName;
-    const activeRiotId = activePlayer?.riotId;
-    const activeGameName = activePlayer?.riotIdGameName;
+/** Identity fields of a player row / active player, or null when it names nobody. */
+export function identityOf(
+    who: { riotId?: string; riotIdGameName?: string; summonerName?: string } | null | undefined
+): LocalPlayerIdentity | null {
+    if (!who) return null;
+    const id: LocalPlayerIdentity = {};
+    if (typeof who.riotId === 'string' && who.riotId) id.riotId = who.riotId;
+    if (typeof who.riotIdGameName === 'string' && who.riotIdGameName) id.riotIdGameName = who.riotIdGameName;
+    if (typeof who.summonerName === 'string' && who.summonerName) id.summonerName = who.summonerName;
+    return id.riotId || id.riotIdGameName || id.summonerName ? id : null;
+}
 
-    const match = allPlayers.find((p) => {
-        if (activeRiotId && p.riotId === activeRiotId) return true;
-        if (activeGameName && p.riotIdGameName === activeGameName) return true;
-        if (activeName && p.summonerName === activeName) return true;
-        return false;
-    });
+function rowMatches(player: LiveClientPlayer, id: LocalPlayerIdentity): boolean {
+    if (id.riotId && player.riotId === id.riotId) return true;
+    if (id.riotIdGameName && player.riotIdGameName === id.riotIdGameName) return true;
+    if (id.summonerName && player.summonerName === id.summonerName) return true;
+    return false;
+}
 
-    return match || allPlayers[0] || null;
+export type LocalPlayerSource = 'active' | 'remembered' | 'first' | 'none';
+
+/**
+ * Which `allPlayers` row is the local player.
+ *
+ * `/activeplayer` names us, but it is a separate read that times out in big
+ * fights. Without it the old lookup returned `allPlayers[0]`: the first blue
+ * player, an enemy whenever we play red side. For that one tick the HUD was
+ * rebuilt around another champion (other build, swapped enemy list, wrong
+ * level and death state for the Mayhem pick counter), then snapped back: the
+ * "HUD disappears and comes back" blink. A remembered identity (from an
+ * earlier `/activeplayer`, or the client's own summoner) now wins over the
+ * blind first row, which is used only when nothing has named us yet.
+ */
+export function resolveLocalPlayer(
+    data: Pick<LiveClientAllGameData, 'activePlayer' | 'allPlayers'>,
+    remembered?: LocalPlayerIdentity | null
+): { player: LiveClientPlayer | null; source: LocalPlayerSource; identity: LocalPlayerIdentity | null } {
+    const allPlayers = data.allPlayers;
+    if (!allPlayers?.length) return { player: null, source: 'none', identity: remembered ?? null };
+    const active = identityOf(data.activePlayer);
+    if (active) {
+        const match = allPlayers.find((p) => rowMatches(p, active));
+        if (match) return { player: match, source: 'active', identity: identityOf(match) ?? active };
+    }
+    if (remembered) {
+        const match = allPlayers.find((p) => rowMatches(p, remembered));
+        if (match) return { player: match, source: 'remembered', identity: remembered };
+        // We know who we are and they are not in this list: never guess a stranger.
+        return { player: null, source: 'none', identity: remembered };
+    }
+    return { player: allPlayers[0] || null, source: 'first', identity: null };
+}
+
+export function findLocalPlayer(
+    data: LiveClientAllGameData,
+    remembered?: LocalPlayerIdentity | null
+): LiveClientPlayer | null {
+    return resolveLocalPlayer(data, remembered).player;
 }

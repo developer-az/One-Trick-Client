@@ -62,6 +62,12 @@ let inFlight = false;
 let hudHidden = false;
 /** Last good reads for the endpoints we poll less often. */
 let lastPlayers: LiveBoardParts['players'] = null;
+/**
+ * Last good `/activeplayer`. It names the local player, so a board without it
+ * made every consumer guess who we are (see resolveLocalPlayer). A slow read
+ * now reuses the previous one, like `playerlist` already did.
+ */
+let lastActivePlayer: LiveBoardParts['activePlayer'] = null;
 let lastAbilities: LiveBoardParts['abilities'] = null;
 let lastClock: LiveClientGameData | null = null;
 /** Self level from the most recent successful `activeplayer` read. */
@@ -236,6 +242,7 @@ async function fetchBoardParts(): Promise<LiveBoardLike | null> {
     ]);
 
     if (players) lastPlayers = players;
+    if (activePlayer && stateBoardGenerationValid(generationAtPollStart)) lastActivePlayer = activePlayer;
     // A clearStateBoard() that ran while this poll was in flight means the
     // match ended mid-read: publishing a late clock/board would bring
     // readLiveBoard()/readLiveClock() back to life after they were voided.
@@ -259,7 +266,7 @@ async function fetchBoardParts(): Promise<LiveBoardLike | null> {
 
     const board = mergeLiveBoard({
         events,
-        activePlayer,
+        activePlayer: activePlayer ?? lastActivePlayer,
         players: players ?? lastPlayers,
         gameData,
         abilities: abilities ?? lastAbilities,
@@ -370,6 +377,7 @@ export function stopStateService(): void {
     lastBoard = null;
     lastClock = null;
     lastPlayers = null;
+    lastActivePlayer = null;
     lastAbilities = null;
     lastSelfLevel = null;
     lastAbilitiesLevel = null;
@@ -470,6 +478,7 @@ export function resetStateService(reason = 'match start'): void {
     lastBoard = null;
     lastClock = null;
     lastPlayers = null;
+    lastActivePlayer = null;
     lastAbilities = null;
     lastSelfLevel = null;
     lastAbilitiesLevel = null;

@@ -1,6 +1,12 @@
 import { makeLCURequest } from './lcu-connector';
 import { lcuSocket } from './lcu-socket';
-import { findLocalPlayer, type LiveClientAllGameData, type LiveClientPlayer } from './live-client';
+import {
+    probeLiveClientPort,
+    resolveLocalPlayer,
+    type LiveClientAllGameData,
+    type LiveClientPlayer,
+    type LocalPlayerIdentity,
+} from './live-client';
 import {
     getStateServiceStatus,
     readLiveBoard,
@@ -26,13 +32,17 @@ let clipsQueued = 0;
 let lastClipQueuedAt = 0;
 import {
     describeEndMatchReason,
+    endIsConfirmed,
+    isResumedMatch,
     mayBeginMatch,
     isInGamePhase,
+    silenceEndDecision,
 } from './match-lifecycle';
 import { isMatchLoading } from '../src/logic/matchLoading';
 import {
     showOverlay,
     hideOverlay,
+    overlayKeepOnTopIntervalMs,
     sendOverlayUpdate,
     isOverlayUserHidden,
     setOverlayUserHidden,
@@ -177,8 +187,6 @@ const POLL_INGAME_HIDDEN_MS = 8000;
 const POLL_PROBE_MS = 5000;
 /** Clipboard is a synchronous OS call — never more than once per this window. */
 const CLIPBOARD_MIN_INTERVAL_MS = 20000;
-/** Re-assert always-on-top at most this often (DWM churn = FPS loss). */
-const KEEP_ON_TOP_MIN_MS = 20000;
 
 let lastClipboardWrite = 0;
 let lastKeepOnTopAt = 0;
@@ -215,6 +223,16 @@ let prematchStatsToken = 0;
 /** Local identity, for matching the gameflow session without another request. */
 let localSummonerIdentity: LocalSummonerIdentity | null = null;
 let identityWaiters: Array<(value: LocalSummonerIdentity | null) => void> = [];
+/** Riot ID from the client's own summoner event: names us before `/activeplayer` ever answers. */
+let clientRiotIdentity: LocalPlayerIdentity | null = null;
+/**
+ * Who the local player is in this match, learned from a successful
+ * `/activeplayer` match (or the client's Riot ID). Kept for the whole match so
+ * a slow `/activeplayer` read can never swap the HUD to another champion.
+ */
+let matchSelfIdentity: LocalPlayerIdentity | null = null;
+/** Last row resolved as the local player this match: reused when this tick's list cannot name us. */
+let matchSelfRow: LiveClientPlayer | null = null;
 /** True once this champ select has started its one history prefetch. */
 let champSelectHistoryPrefetched = false;
 let lastPrefetchPhase: string | null = null;
@@ -295,6 +313,11 @@ let lastPlayOverlayState: PlayOverlayState | null = null;
 
 export function getLastChampSelectEnemies(): CachedEnemy[] {
     return lastChampSelectEnemies;
+}
+
+/** The last full payload sent to the overlay page (tests and diagnostics read it). */
+export function getLastOverlayPayload(): unknown {
+    return lastSentOverlayPayload;
 }
 
 export function isCurrentlyInGame(): boolean {
@@ -387,6 +410,15 @@ export function shouldReplayOverlayState(state: {
  */
 function rememberLocalSummoner(value: unknown): void {
     if (!value || typeof value !== 'object') return;
+    const named = value as { gameName?: unknown; tagLine?: unknown };
+    if (typeof named.gameName === 'string' && named.gameName) {
+        clientRiotIdentity = {
+            riotIdGameName: named.gameName,
+            ...(typeof named.tagLine === 'string' && named.tagLine
+                ? { riotId: `${named.gameName}#${named.tagLine}` }
+                : {}),
+        };
+    }
     const summoner = value as { summonerId?: number; puuid?: string };
     if (typeof summoner.summonerId !== 'number' && !summoner.puuid) return;
     localSummonerIdentity = {
@@ -1149,8 +1181,32 @@ function requestLiveBuild(req: ReturnType<typeof liveBuildRequestFor>): void {
         .catch(() => undefined);
 }
 
+/**
+ * The local player's row for this tick, with the match's remembered identity.
+ * Never the blind `allPlayers[0]` once anything has named us (see
+ * resolveLocalPlayer); a tick whose list cannot name us reuses the last row.
+ */
+function localPlayerOf(live: LiveClientAllGameData): LiveClientPlayer | null {
+    let resolved = resolveLocalPlayer(live, matchSelfIdentity ?? clientRiotIdentity);
+    // The client's Riot ID is only a hint: if it names nobody here (renamed
+    // account, odd characters), fall back to the old lookup rather than blank.
+    if (!resolved.player && !matchSelfIdentity && clientRiotIdentity) resolved = resolveLocalPlayer(live, null);
+    if (resolved.source === 'active' && resolved.identity) matchSelfIdentity = resolved.identity;
+    if (resolved.player) {
+        if (resolved.source !== 'first') matchSelfRow = resolved.player;
+        return resolved.player;
+    }
+    return matchSelfRow;
+}
+
+/** Forget who we were (a new match, not a resumed one). */
+function resetMatchSelf(): void {
+    matchSelfIdentity = null;
+    matchSelfRow = null;
+}
+
 function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: string | null) {
-    const localPlayer = live ? findLocalPlayer(live) : null;
+    const localPlayer = live ? localPlayerOf(live) : null;
     const liveGold = live?.activePlayer?.currentGold;
     const currentGold = typeof liveGold === 'number' && Number.isFinite(liveGold) ? liveGold : null;
     const localName = (localPlayer?.championName || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -1786,7 +1842,7 @@ function mayhemRollMayBeOpen(): boolean {
 }
 
 function syncMayhemPickPhase(live: LiveClientAllGameData): void {
-    const localPlayer = findLocalPlayer(live);
+    const localPlayer = localPlayerOf(live);
     const level = localPlayer?.level ?? live.activePlayer?.level ?? 0;
     const isDead = !!localPlayer?.isDead;
     const ownedCount = mayhemPicksResolved(level);
@@ -2400,11 +2456,38 @@ function phaseHoldMs(phase: string | null): number {
 /** Clock of the match that last ended, and whether the game announced it (see mayBeginMatch). */
 let endedGameTime: number | null = null;
 let endedByGame = false;
+/** Whether that end had proof beyond silence (see endIsConfirmed). */
+let endedConfirmed = true;
+/** Wall clock of that end, for the resume window. */
+let endedAtMs = 0;
+
+/** Latest "is the game still listening on 2999?" answer (see silenceEndDecision). */
+let livePortProbe: { at: number; alive: boolean } | null = null;
+let livePortProbeInFlight = false;
+
+function refreshLivePortProbe(): void {
+    if (livePortProbeInFlight) return;
+    livePortProbeInFlight = true;
+    void probeLiveClientPort()
+        .then((alive) => {
+            livePortProbe = { at: Date.now(), alive };
+        })
+        .catch(() => {
+            livePortProbe = { at: Date.now(), alive: false };
+        })
+        .finally(() => {
+            livePortProbeInFlight = false;
+        });
+}
+
+/** Silence this long starts the port witness early, so an end never waits on it. */
+const LIVE_PORT_PROBE_AFTER_SILENCE_MS = 5_000;
 
 function considerMatchEnd(liveGameTime: number | null, gameEnded = false): void {
     if (!inGame) return;
     const phase = lcuSocket.phase;
     const silenceMs = lastLiveProofAt > 0 ? Date.now() - lastLiveProofAt : 0;
+    if (silenceMs >= LIVE_PORT_PROBE_AFTER_SILENCE_MS) refreshLivePortProbe();
     const input = {
         phase,
         liveSilenceMs: silenceMs,
@@ -2414,14 +2497,28 @@ function considerMatchEnd(liveGameTime: number | null, gameEnded = false): void 
         gameEnded,
     };
     const reason = describeEndMatchReason(input);
-    if (reason) {
-        lastMatchEndReason = reason;
-        const endedAt = trustedGameTime;
-        endGameSession();
-        endedGameTime = endedAt;
-        endedByGame = gameEnded;
+    if (!reason) return;
+    const decision = silenceEndDecision({ reason, now: Date.now(), liveSilenceMs: silenceMs, probe: livePortProbe });
+    if (decision !== 'end') {
+        if (decision === 'probe') refreshLivePortProbe();
+        if (decision === 'hold' && lastHeldEndReason !== reason.split(' ')[0]) {
+            lastHeldEndReason = reason.split(' ')[0];
+            overlayLog('match-end-held', { reason, why: 'live-port-alive' });
+        }
+        return;
     }
+    lastHeldEndReason = null;
+    lastMatchEndReason = reason;
+    const endedAt = trustedGameTime;
+    endGameSession();
+    endedGameTime = endedAt;
+    endedByGame = gameEnded;
+    endedConfirmed = endIsConfirmed(reason);
+    endedAtMs = Date.now();
 }
+
+/** Log a held end once per kind, not every tick. */
+let lastHeldEndReason: string | null = null;
 
 // Not a proof of life: the board is a cache that outlives the game (see below).
 function noteLiveClock(gameTime: number): void {
@@ -2602,16 +2699,32 @@ function ensureOverlayShown(): void {
 
 function maybeKeepOverlayOnTop(): void {
     const now = Date.now();
-    if (now - lastKeepOnTopAt < KEEP_ON_TOP_MIN_MS) return;
+    if (now - lastKeepOnTopAt < overlayKeepOnTopIntervalMs()) return;
     lastKeepOnTopAt = now;
     keepOverlayOnTop();
 }
 
-function beginMatch(live?: LiveClientAllGameData | null): void {
-    console.info('[match] started');
+function beginMatch(live?: LiveClientAllGameData | null, clockGameTime?: number): void {
+    const liveGameTime = live?.gameData?.gameTime ?? clockGameTime ?? null;
+    // The same game carrying on after an end that was only silence: keep its
+    // Mayhem picks, event cursor and identity instead of starting over.
+    const resumed = isResumedMatch({
+        endedGameTime,
+        endedByGame,
+        endConfirmed: endedConfirmed,
+        msSinceEnd: Date.now() - endedAtMs,
+        liveGameTime,
+    });
+    const resumeGameTime = endedGameTime ?? 0;
+    console.info(resumed ? '[match] resumed' : '[match] started');
     inGame = true;
     endedGameTime = null;
     endedByGame = false;
+    endedConfirmed = true;
+    if (dashboardRestoreTimer) {
+        clearTimeout(dashboardRestoreTimer);
+        dashboardRestoreTimer = null;
+    }
     resetQueueRead();
     // A live board arrived: the load screen is over, no hide (this is a match).
     exitPrematchLoading('match-start', false);
@@ -2643,14 +2756,22 @@ function beginMatch(live?: LiveClientAllGameData | null): void {
     lastMatchEndReason = null;
     playMomentSnapshot = null;
     lastSentOverlayPayload = null;
-    // A roll left on disk by a process that died mid-match is merged into every
-    // payload until the first Mayhem poll clears it, so it showed as this
-    // match's augment panel. ChampSelect clears it too, but the app may start later.
-    resetMayhemMatchState();
-    // New match: drop the State Service's event cursor with it. Live Client
-    // EventIDs restart at 0 every game, so a stale cursor would swallow the
-    // first events of this one.
-    resetStateService('match start');
+    if (resumed) {
+        overlayLog('match-resume', { gameTime: Math.round(liveGameTime ?? 0), endedAt: Math.round(resumeGameTime) });
+        trustedGameTime = Math.max(trustedGameTime, resumeGameTime);
+        restoreResumableMatch();
+    } else {
+        resumableMatch = null;
+        resetMatchSelf();
+        // A roll left on disk by a process that died mid-match is merged into every
+        // payload until the first Mayhem poll clears it, so it showed as this
+        // match's augment panel. ChampSelect clears it too, but the app may start later.
+        resetMayhemMatchState();
+        // New match: drop the State Service's event cursor with it. Live Client
+        // EventIDs restart at 0 every game, so a stale cursor would swallow the
+        // first events of this one.
+        resetStateService('match start');
+    }
     // Follow the live patch: a new patch adds augments the offline bundle does
     // not contain. Offline is fine — cached/bundled data keeps working.
     void refreshMayhemBundleIfStale()
@@ -2660,9 +2781,11 @@ function beginMatch(live?: LiveClientAllGameData | null): void {
         .catch(() => {
             // no network: keep the cached/bundled bundle
         });
-    clearPlayRecap();
-    resetJungleThreatClock();
-    resetCoachCooldowns();
+    if (!resumed) {
+        clearPlayRecap();
+        resetJungleThreatClock();
+        resetCoachCooldowns();
+    }
     setOverlayMatchActive(true);
     // Ring buffer starts recording as the match opens.
     void setClipperActive(true);
@@ -2824,11 +2947,74 @@ function saveMatchDbSoon(): void {
     setTimeout(() => void saveMatchDb(), 4_000).unref?.();
 }
 
+/**
+ * What an unconfirmed end would otherwise wipe and a resumed match needs back
+ * (resetMatchCaches clears it at every end).
+ */
+let resumableMatch: {
+    queueId: number | null;
+    mapId: number | null;
+    champSelectSelf: typeof lastChampSelectSelf;
+    champSelectEnemies: typeof lastChampSelectEnemies;
+    pickedAugmentId: typeof mayhemPickedAugmentId;
+    /** Mayhem progress: picks taken and augments owned survive a hitch. */
+    mayhemOwnedIds: string[];
+    mayhemPicksTaken: number;
+    mayhemMonitor: typeof mayhemMonitorState;
+    mayhemPollStarted: boolean;
+} | null = null;
+
+function restoreResumableMatch(): void {
+    const saved = resumableMatch;
+    resumableMatch = null;
+    if (!saved) return;
+    if (matchQueueId == null) matchQueueId = saved.queueId;
+    if (matchMapId == null) matchMapId = saved.mapId;
+    if (!lastChampSelectSelf) lastChampSelectSelf = saved.champSelectSelf;
+    if (!lastChampSelectEnemies.length) lastChampSelectEnemies = saved.champSelectEnemies;
+    if (!mayhemPickedAugmentId) mayhemPickedAugmentId = saved.pickedAugmentId;
+    // The Mayhem counter is monotonic within a match: take the larger of what
+    // was saved and anything the resumed ticks already read.
+    const owned = getOwnedMayhemAugmentIds();
+    const mergedOwned = [...owned];
+    for (const id of saved.mayhemOwnedIds) if (!mergedOwned.includes(id)) mergedOwned.push(id);
+    if (mergedOwned.length !== owned.length) setOwnedMayhemAugmentIds(mergedOwned.slice(0, 5));
+    const picks = Math.max(getMayhemPicksTaken(), saved.mayhemPicksTaken, mergedOwned.length);
+    if (picks !== getMayhemPicksTaken()) setMayhemPicksTaken(picks);
+    if (!mayhemPollStartedThisMatch && saved.mayhemPollStarted) {
+        // Without this the first poll after the resume would treat it as a
+        // new match and wipe the counter again.
+        mayhemMonitorState = saved.mayhemMonitor;
+        mayhemOfferScanStreak = mayhemMonitorState.scanStreak;
+        mayhemOfferFuzzyScore = mayhemMonitorState.fuzzyScore;
+        mayhemPollStartedThisMatch = true;
+    }
+    overlayLog('match-resume restored', { picks, owned: mergedOwned.length, queueId: matchQueueId ?? 'none' });
+}
+
+/** Dashboard restore after an end that was only silence: waits in case the game resumes. */
+let dashboardRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+const UNCONFIRMED_END_DASHBOARD_DELAY_MS = 20_000;
+
 function endGameSession(): void {
     if (!inGame) return;
     console.info('[match] ended', lastMatchEndReason || '(manual)');
     overlayLog('match-end', { gameTime: Math.round(trustedGameTime), phase: lcuSocket.phase ?? 'none', reason: lastMatchEndReason || 'manual' });
     saveMatchDbSoon();
+    const confirmed = endIsConfirmed(lastMatchEndReason);
+    resumableMatch = confirmed
+        ? null
+        : {
+              queueId: matchQueueId,
+              mapId: matchMapId,
+              champSelectSelf: lastChampSelectSelf,
+              champSelectEnemies: lastChampSelectEnemies,
+              pickedAugmentId: mayhemPickedAugmentId,
+              mayhemOwnedIds: getOwnedMayhemAugmentIds(),
+              mayhemPicksTaken: getMayhemPicksTaken(),
+              mayhemMonitor: mayhemMonitorState,
+              mayhemPollStarted: mayhemPollStartedThisMatch,
+          };
     inGame = false;
     // The board cached from the finished game would let a late live tick (or a
     // poll still in flight) restart the whole match lifecycle via beginMatch
@@ -2851,7 +3037,17 @@ function endGameSession(): void {
         localPlayer: null,
         timestamp: Date.now(),
     });
-    onGameStateChange?.(false);
+    if (confirmed) {
+        onGameStateChange?.(false);
+    } else {
+        // Do not pop the dashboard over a game that may only have hitched.
+        if (dashboardRestoreTimer) clearTimeout(dashboardRestoreTimer);
+        dashboardRestoreTimer = setTimeout(() => {
+            dashboardRestoreTimer = null;
+            if (!inGame) onGameStateChange?.(false);
+        }, UNCONFIRMED_END_DASHBOARD_DELAY_MS);
+        dashboardRestoreTimer.unref?.();
+    }
     scheduleLive();
 }
 
@@ -2985,7 +3181,7 @@ async function liveTick(): Promise<void> {
         if (clock) {
             if (!inGame) {
                 if (!mayBeginMatch({ phase, gameTime: clock.gameTime, gameEnded: false, endedGameTime, endedByGame })) return;
-                beginMatch();
+                beginMatch(null, clock.gameTime);
             }
             considerMatchEnd(clock.gameTime);
             if (!inGame) return;
@@ -3107,6 +3303,8 @@ export function stopGameMonitor(): void {
     monitorStarted = false;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = null;
+    if (dashboardRestoreTimer) clearTimeout(dashboardRestoreTimer);
+    dashboardRestoreTimer = null;
     overlayDestroyGate.cancel();
     if (overlayWindowCreatedUnsubscribe) {
         overlayWindowCreatedUnsubscribe();

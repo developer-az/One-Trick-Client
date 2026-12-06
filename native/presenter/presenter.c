@@ -25,6 +25,21 @@
 // events are logged to %APPDATA%\One Trick\logs\presenter.log — that log
 // is the acceptance evidence for the native overlay, same role overlay.log
 // plays for the Electron window.
+//
+// Threads: the pipe thread only parses messages and copies pixels into the
+// DIB. Every call that touches the window (ShowWindow, SetWindowPos,
+// UpdateLayeredWindow, style and affinity changes) is posted to the UI
+// thread that owns it. A cross-thread window call is a synchronous
+// SendMessage into the UI thread; while one was pending the pipe thread could
+// not answer PING, and a late PONG makes Electron kill and respawn us (the
+// overlay drops out for the respawn backoff).
+//
+// Z-order guard (plain timer, no hooks: see PLAN.md hard constraints): a
+// fullscreen game raises itself to the top of the topmost band whenever it is
+// activated (DXGI makes its window topmost). With the old 1 s check that read
+// as "the overlay disappears when League regains focus, then comes back".
+// The guard now runs every ZGUARD_MS, and a foreground change re-arms it at
+// once, so a cover is undone within one tick.
 
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
@@ -36,7 +51,25 @@
 #include <stdarg.h>
 
 #define PIPE_NAME "\\\\.\\pipe\\onetrick-presenter"
-#define WM_APP_FRAME (WM_APP + 1)
+// Pipe thread -> UI thread. Window calls run only on the thread that owns it.
+#define WM_APP_PRESENT (WM_APP + 1)
+#define WM_APP_SHOW (WM_APP + 2)       // wParam 1 = show, 0 = hide
+#define WM_APP_CLICKTHROUGH (WM_APP + 3) // wParam 1 = mouse passes through
+#define WM_APP_CAPTURE (WM_APP + 4)    // wParam 1 = exclude from capture
+
+#define TIMER_ZGUARD 1
+// Z-order guard cadence. One GetForegroundWindow + one GW_HWNDPREV walk when
+// nothing is above us: microseconds, so 20 Hz costs nothing measurable.
+#define ZGUARD_MS 50
+// State line cadence (diagnostic only).
+#define STATE_EVERY_TICKS (1000 / ZGUARD_MS)
+// Another topmost window that keeps raising itself (a second overlay) must
+// not turn the guard into a 20 Hz z-order fight. After this many lifts over
+// the same window inside FIGHT_WINDOW_MS we lift at most once per
+// FIGHT_SLOW_MS until the foreground changes.
+#define FIGHT_LIFTS 20
+#define FIGHT_WINDOW_MS 10000
+#define FIGHT_SLOW_MS 1000
 
 #define MSG_HELLO 1
 #define MSG_FRAME 2
@@ -58,6 +91,10 @@ static HBITMAP g_dib = NULL;
 static HBITMAP g_stockBitmap = NULL;
 static void *g_bits = NULL;
 static int g_w = 0, g_h = 0;
+// Screen position of the surface. Written by the pipe thread under
+// g_dibLock, read by present() under the same lock.
+static int g_x = 0, g_y = 0;
+static volatile LONG g_presentPending = 0;
 static int g_clickThrough = 1;
 static int g_captureExcluded = 0;
 static int g_shown = 0;
@@ -72,6 +109,13 @@ static DWORD g_connectTimeoutMs = 30000;
 static BYTE *g_payload = NULL;
 static DWORD g_payloadCap = 0;
 static DWORD g_lastZLog = 0, g_suppressedZ = 0;
+// Z-order guard state (UI thread only).
+static HWND g_lastForeground = NULL;
+static HWND g_fightHwnd = NULL;
+static DWORD g_fightStart = 0, g_fightLifts = 0, g_lastLiftAt = 0;
+static int g_stateTicks = 0;
+static int g_lastQuns = -1;
+static DWORD g_qunsReadAt = 0;
 
 static char *nextArg(char **cursor) {
     char *p = *cursor;
@@ -210,33 +254,45 @@ static int createDib(int w, int h) {
     return 1;
 }
 
+// UI thread only. Position and size come from the DIB state, so one
+// UpdateLayeredWindow moves, sizes and paints the window atomically (also
+// while it is hidden, so a later SHOW never flashes a stale frame).
 static void present(void) {
-    if (!g_hwnd || !g_memDc || !g_dib) return;
-    POINT ptDst = { 0, 0 };
-    RECT rc;
-    GetWindowRect(g_hwnd, &rc);
-    ptDst.x = rc.left;
-    ptDst.y = rc.top;
-    SIZE size = { g_w, g_h };
-    POINT ptSrc = { 0, 0 };
+    if (!g_hwnd) return;
     BLENDFUNCTION blend;
     blend.BlendOp = AC_SRC_OVER;
     blend.BlendFlags = 0;
     blend.SourceConstantAlpha = 255;
     blend.AlphaFormat = AC_SRC_ALPHA;
+    POINT ptSrc = { 0, 0 };
     EnterCriticalSection(&g_dibLock);
-    UpdateLayeredWindow(g_hwnd, NULL, &ptDst, &size, g_memDc, &ptSrc, 0, &blend, ULW_ALPHA);
+    if (g_memDc && g_dib && g_w > 0 && g_h > 0) {
+        POINT ptDst = { g_x, g_y };
+        SIZE size = { g_w, g_h };
+        UpdateLayeredWindow(g_hwnd, NULL, &ptDst, &size, g_memDc, &ptSrc, 0, &blend, ULW_ALPHA);
+    }
     LeaveCriticalSection(&g_dibLock);
 }
 
+// Pipe thread: ask the UI thread to present. Coalesced: at most one
+// WM_APP_PRESENT is queued however fast frames arrive.
+static void requestPresent(void) {
+    if (InterlockedExchange(&g_presentPending, 1) == 0) {
+        if (!PostMessageA(g_hwnd, WM_APP_PRESENT, 0, 0)) InterlockedExchange(&g_presentPending, 0);
+    }
+}
+
 static void applyFrame(DWORD x, DWORD y, DWORD w, DWORD h, const BYTE *bgra) {
-    if (!g_bits || !w || !h || x >= (DWORD)g_w || y >= (DWORD)g_h) return;
+    EnterCriticalSection(&g_dibLock);
+    if (!g_bits || !w || !h || x >= (DWORD)g_w || y >= (DWORD)g_h) {
+        LeaveCriticalSection(&g_dibLock);
+        return;
+    }
     // Electron's offscreen image can be a pixel wider/taller than our surface
     // (rounding at fractional DPI). Clip the copy to the surface but keep the
     // SOURCE row stride at the frame's own width, or every row shears.
     DWORD copyW = (uint64_t)x + w > (uint64_t)g_w ? (DWORD)g_w - x : w;
     DWORD copyH = (uint64_t)y + h > (uint64_t)g_h ? (DWORD)g_h - y : h;
-    EnterCriticalSection(&g_dibLock);
     BYTE *dst = (BYTE *)g_bits;
     for (DWORD row = 0; row < copyH; row++) {
         memcpy(dst + ((size_t)(y + row) * g_w + x) * 4,
@@ -249,7 +305,7 @@ static void applyFrame(DWORD x, DWORD y, DWORD w, DWORD h, const BYTE *bgra) {
         g_lastLoggedFrame = g_frameCount;
         logLine("frames=%ld", g_frameCount);
     }
-    if (g_shown) present();
+    requestPresent();
 }
 
 static void applyClickThrough(int on) {
@@ -267,7 +323,7 @@ static void applyCapture(int on) {
     g_captureExcluded = on ? 1 : 0;
     typedef BOOL(WINAPI * SetAffinityFn)(HWND, DWORD);
     static SetAffinityFn fn = NULL;
-    if (!fn) fn = (SetAffinityFn)GetProcAddress(GetModuleHandleA("user32.dll"), "SetWindowDisplayAffinity");
+    if (!fn) fn = (SetAffinityFn)(void *)GetProcAddress(GetModuleHandleA("user32.dll"), "SetWindowDisplayAffinity");
     if (fn) {
         // WDA_EXCLUDEFROMCAPTURE = 0x11; WDA_NONE = 0x00.
         if (!fn(g_hwnd, on ? 0x11 : 0x00)) {
@@ -278,17 +334,25 @@ static void applyCapture(int on) {
     logLine("capture-excluded=%d", g_captureExcluded);
 }
 
+// UI thread only.
 static void applyShow(int show) {
     g_shown = show ? 1 : 0;
-    ShowWindow(g_hwnd, show ? SW_SHOWNOACTIVATE : SW_HIDE);
     if (show) {
-        SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // Paint first (the window is still hidden), then show, then lift.
         present();
+        ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        g_fightHwnd = NULL;
+        g_fightLifts = 0;
+    } else {
+        ShowWindow(g_hwnd, SW_HIDE);
     }
     logLine(show ? "show" : "hide");
 }
 
+// Pipe thread: resize the DIB if needed and move the surface. The window
+// itself follows on the next present (UpdateLayeredWindow sets both).
 static void applyBounds(int x, int y, int w, int h) {
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return;
     if (w != g_w || h != g_h) {
@@ -298,8 +362,11 @@ static void applyBounds(int x, int y, int w, int h) {
         }
         logLine("resized %dx%d", w, h);
     }
-    SetWindowPos(g_hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-    if (g_shown) present();
+    EnterCriticalSection(&g_dibLock);
+    g_x = x;
+    g_y = y;
+    LeaveCriticalSection(&g_dibLock);
+    requestPresent();
 }
 
 static char g_lastState[512] = "";
@@ -322,12 +389,14 @@ static void foregroundExe(HWND fg, char *out, size_t cap) {
     CloseHandle(proc);
 }
 
-// Diagnostic only (changes nothing): what Windows says about us and the game,
-// logged on every change and once a minute. quns 3 = exclusive D3D fullscreen.
-static void logState(HWND hwnd, int covered) {
+// SHQueryUserNotificationState, cached for a second: 3 means the foreground
+// app runs exclusive D3D fullscreen, which no window can draw over.
+static int queryNotificationState(int force) {
     typedef HRESULT(WINAPI * QunsFn)(int *);
     static QunsFn quns = NULL;
     static int qunsLoaded = 0;
+    DWORD now = GetTickCount();
+    if (!force && g_qunsReadAt && now - g_qunsReadAt < 1000) return g_lastQuns;
     if (!qunsLoaded) {
         qunsLoaded = 1;
         HMODULE shell = LoadLibraryA("shell32.dll");
@@ -335,6 +404,53 @@ static void logState(HWND hwnd, int covered) {
     }
     int qunsState = -1;
     if (quns && quns(&qunsState) != S_OK) qunsState = -1;
+    g_lastQuns = qunsState;
+    g_qunsReadAt = now;
+    return qunsState;
+}
+
+// A DWM-cloaked window (another virtual desktop, a suspended UWP shell
+// surface) reports IsWindowVisible but draws nothing.
+static int isCloaked(HWND hwnd) {
+    typedef HRESULT(WINAPI * DwmAttrFn)(HWND, DWORD, PVOID, DWORD);
+    static DwmAttrFn getAttr = NULL;
+    static int loaded = 0;
+    if (!loaded) {
+        loaded = 1;
+        HMODULE dwm = LoadLibraryA("dwmapi.dll");
+        if (dwm) getAttr = (DwmAttrFn)(void *)GetProcAddress(dwm, "DwmGetWindowAttribute");
+    }
+    if (!getAttr) return 0;
+    DWORD cloaked = 0;
+    // DWMWA_CLOAKED = 14
+    if (getAttr(hwnd, 14, &cloaked, sizeof(cloaked)) != S_OK) return 0;
+    return cloaked != 0;
+}
+
+// The first visible, uncloaked, topmost window above us that overlaps the
+// surface, or NULL. Hidden topmost helpers (IME etc.) can sit between us and
+// a visible one, so the walk continues past them.
+static HWND coveringTopmost(HWND hwnd) {
+    RECT ourRect;
+    if (!GetWindowRect(hwnd, &ourRect)) return NULL;
+    HWND above = GetWindow(hwnd, GW_HWNDPREV);
+    for (int hops = 0; above && hops < 256; hops++, above = GetWindow(above, GW_HWNDPREV)) {
+        RECT aboveRect, overlap;
+        if (!IsWindowVisible(above)) continue;
+        if (!(GetWindowLongPtrA(above, GWL_EXSTYLE) & WS_EX_TOPMOST)) continue;
+        // Only a window that actually overlaps the HUD counts; a toast on
+        // another monitor must not trigger lifts.
+        if (!GetWindowRect(above, &aboveRect) || !IntersectRect(&overlap, &aboveRect, &ourRect)) continue;
+        if (isCloaked(above)) continue;
+        return above;
+    }
+    return NULL;
+}
+
+// Diagnostic only (changes nothing): what Windows says about us and the game,
+// logged on every change and once a minute. quns 3 = exclusive D3D fullscreen.
+static void logState(HWND hwnd, int covered) {
+    int qunsState = queryNotificationState(0);
     HWND fg = GetForegroundWindow();
     int fgAbove = 0, fgFull = 0;
     HWND above = GetWindow(hwnd, GW_HWNDPREV);
@@ -364,6 +480,60 @@ static void logState(HWND hwnd, int covered) {
     }
 }
 
+// The z-order guard. UI thread, every ZGUARD_MS. Returns 1 when something
+// still covers us after the check (for the state line).
+static int zGuard(HWND hwnd) {
+    if (!g_shown) return 0;
+    HWND fg = GetForegroundWindow();
+    int foregroundChanged = fg != g_lastForeground;
+    if (foregroundChanged) {
+        g_lastForeground = fg;
+        // A new foreground window ends any fight with the old one, and the
+        // activation is exactly when a fullscreen game raises itself.
+        g_fightHwnd = NULL;
+        g_fightLifts = 0;
+    }
+    LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
+    int topmost = (style & WS_EX_TOPMOST) != 0;
+    HWND cover = topmost ? coveringTopmost(hwnd) : NULL;
+    if (topmost && !cover) return 0;
+    // Exclusive D3D fullscreen cannot be drawn over; lifting would only fight
+    // DXGI. Re-assert the lost TOPMOST bit, nothing else.
+    if (topmost && queryNotificationState(foregroundChanged) == 3) return 1;
+    DWORD now = GetTickCount();
+    if (cover && cover == g_fightHwnd) {
+        if (now - g_fightStart > FIGHT_WINDOW_MS) {
+            g_fightStart = now;
+            g_fightLifts = 0;
+        }
+        if (g_fightLifts >= FIGHT_LIFTS && now - g_lastLiftAt < FIGHT_SLOW_MS) return 1;
+    } else if (cover) {
+        g_fightHwnd = cover;
+        g_fightStart = now;
+        g_fightLifts = 0;
+    }
+    // Already topmost: HWND_TOP lifts us above the other topmost window.
+    // Lost the bit: HWND_TOPMOST restores it.
+    SetWindowPos(hwnd, topmost ? HWND_TOP : HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    g_lastLiftAt = now;
+    if (cover) g_fightLifts++;
+    if (!g_lastZLog || now - g_lastZLog >= 10000) {
+        char exe[128] = "-";
+        char cls[96] = "-";
+        if (cover) {
+            foregroundExe(cover, exe, sizeof(exe));
+            if (!GetClassNameA(cover, cls, sizeof(cls))) snprintf(cls, sizeof(cls), "-");
+            for (char *c = cls; *c; c++) if (*c == ' ') *c = '_';
+        }
+        logLine("z-reasserted n=%lu reason=%s by=%s class=%s fight=%lu",
+            g_suppressedZ + 1, topmost ? "covered" : "topmost-lost", exe, cls, g_fightLifts);
+        g_lastZLog = now;
+        g_suppressedZ = 0;
+    } else g_suppressedZ++;
+    return coveringTopmost(hwnd) != NULL;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_DESTROY:
@@ -377,41 +547,27 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         return DefWindowProcA(hwnd, msg, wParam, lParam);
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_APP_PRESENT:
+        InterlockedExchange(&g_presentPending, 0);
+        // Hidden: keep the DIB current, paint on SHOW (applyShow presents first).
+        if (g_shown) present();
+        return 0;
+    case WM_APP_SHOW:
+        applyShow(wParam ? 1 : 0);
+        return 0;
+    case WM_APP_CLICKTHROUGH:
+        applyClickThrough(wParam ? 1 : 0);
+        return 0;
+    case WM_APP_CAPTURE:
+        applyCapture(wParam ? 1 : 0);
+        return 0;
     case WM_TIMER: {
-        if (wParam != 1) return 0;
-        int coveredByVisibleTopmost = 0;
-        if (g_shown) {
-            LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
-            // Walk everything above us: hidden topmost helper windows (IME etc.)
-            // can sit between us and a visible topmost window.
-            RECT ourRect;
-            HWND above = GetWindow(hwnd, GW_HWNDPREV);
-            for (int hops = 0; above && hops < 256; hops++, above = GetWindow(above, GW_HWNDPREV)) {
-                RECT aboveRect, overlap;
-                if (IsWindowVisible(above) &&
-                    (GetWindowLongPtrA(above, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
-                    GetWindowRect(above, &aboveRect) && GetWindowRect(hwnd, &ourRect) &&
-                    IntersectRect(&overlap, &aboveRect, &ourRect)) {
-                    // Only a topmost window that actually overlaps the HUD counts;
-                    // a toast on another monitor must not trigger a 1 Hz lift.
-                    coveredByVisibleTopmost = 1;
-                    break;
-                }
-            }
-            if (!(style & WS_EX_TOPMOST) || coveredByVisibleTopmost) {
-                // Already topmost: HWND_TOPMOST is a no-op within the topmost
-                // band; HWND_TOP lifts us above the other topmost window.
-                SetWindowPos(hwnd, (style & WS_EX_TOPMOST) ? HWND_TOP : HWND_TOPMOST, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                DWORD now = GetTickCount();
-                if (!g_lastZLog || now - g_lastZLog >= 10000) {
-                    logLine("z-reasserted n=%lu", g_suppressedZ + 1);
-                    g_lastZLog = now;
-                    g_suppressedZ = 0;
-                } else g_suppressedZ++;
-            }
+        if (wParam != TIMER_ZGUARD) return 0;
+        int covered = zGuard(hwnd);
+        if (++g_stateTicks >= STATE_EVERY_TICKS) {
+            g_stateTicks = 0;
+            logState(hwnd, covered);
         }
-        logState(hwnd, coveredByVisibleTopmost);
         return 0;
     }
     default:
@@ -482,13 +638,13 @@ static DWORD WINAPI PipeThread(LPVOID param) {
             break;
         }
         case MSG_SHOW:
-            applyShow(1);
+            PostMessageA(g_hwnd, WM_APP_SHOW, 1, 0);
             break;
         case MSG_HIDE:
-            applyShow(0);
+            PostMessageA(g_hwnd, WM_APP_SHOW, 0, 0);
             break;
         case MSG_CLICKTHROUGH:
-            if (len >= 1) applyClickThrough(payload[0] ? 1 : 0);
+            if (len >= 1) PostMessageA(g_hwnd, WM_APP_CLICKTHROUGH, payload[0] ? 1 : 0, 0);
             break;
         case MSG_BOUNDS: {
             if (len < 16) break;
@@ -500,7 +656,7 @@ static DWORD WINAPI PipeThread(LPVOID param) {
             break;
         }
         case MSG_CAPTURE:
-            if (len >= 1) applyCapture(payload[0] ? 1 : 0);
+            if (len >= 1) PostMessageA(g_hwnd, WM_APP_CAPTURE, payload[0] ? 1 : 0, 0);
             break;
         case MSG_PING:
             sendReply(MSG_PONG, NULL, 0);
@@ -537,7 +693,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     // Per-monitor DPI aware so the DIB is in physical pixels, matching the
     // physical-pixel frames Electron sends.
     typedef BOOL(WINAPI * SetDpiFn)(HANDLE);
-    SetDpiFn setDpi = (SetDpiFn)GetProcAddress(
+    SetDpiFn setDpi = (SetDpiFn)(void *)GetProcAddress(
         GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext");
     if (setDpi) setDpi((HANDLE)-4); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 
@@ -561,7 +717,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 1;
     }
     applyClickThrough(1);
-    SetTimer(g_hwnd, 1, 1000, NULL);
+    SetTimer(g_hwnd, TIMER_ZGUARD, ZGUARD_MS, NULL);
     logLine("created");
 
     g_pipe = CreateNamedPipeA(
@@ -585,7 +741,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         DisconnectNamedPipe(g_pipe);
         WaitForSingleObject(connector, 1000);
         CloseHandle(connector);
-        KillTimer(g_hwnd, 1);
+        KillTimer(g_hwnd, TIMER_ZGUARD);
         DestroyWindow(g_hwnd);
         CloseHandle(g_pipe);
         logLine("destroy frames=%ld", g_frameCount);
@@ -614,7 +770,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         DispatchMessageA(&msg);
     }
 
-    KillTimer(g_hwnd, 1);
+    KillTimer(g_hwnd, TIMER_ZGUARD);
     DestroyWindow(g_hwnd);
     WaitForSingleObject(thread, 1000);
     CloseHandle(thread);

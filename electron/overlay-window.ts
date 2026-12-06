@@ -1272,6 +1272,22 @@ export function createOverlayWindow(): BrowserWindow {
  * Do NOT re-arm setIgnoreMouseEvents every poll — that causes brief mouse freezes
  * while Windows rebinds the layered-window hit-test path over League.
  */
+/**
+ * How often the game monitor should call keepOverlayOnTop. The native
+ * presenter guards its own z-order every 50 ms, so the poll there is only a
+ * health line. The Electron window (fallback, or the electron backend) has no
+ * guard of its own: when League is activated it lands above the overlay, and
+ * a 20 s poll left the HUD hidden for up to 20 s ("disappears mid-game, then
+ * comes back"). During a match it is raised every 2 s instead.
+ */
+export const KEEP_ON_TOP_NATIVE_MS = 20_000;
+export const KEEP_ON_TOP_ELECTRON_MATCH_MS = 2_000;
+
+export function overlayKeepOnTopIntervalMs(): number {
+    if (isNativeLocked()) return KEEP_ON_TOP_NATIVE_MS;
+    return matchActive ? KEEP_ON_TOP_ELECTRON_MATCH_MS : KEEP_ON_TOP_NATIVE_MS;
+}
+
 export function keepOverlayOnTop(): void {
     if (userHidden) return;
     if (isNativeLocked()) {
@@ -1285,8 +1301,10 @@ export function keepOverlayOnTop(): void {
             syncWindowVisibility(win);
             if (win.isVisible()) {
                 if (!win.isAlwaysOnTop()) assertAlwaysOnTop(win);
-                // showInactive raises without focus — League keeps mouse/keyboard input.
-                if (matchActive) win.showInactive();
+                // moveTop is SetWindowPos(HWND_TOP, NOACTIVATE): it lifts the window
+                // above a topmost game that was just activated, without taking
+                // focus. showInactive alone does not reorder a visible window.
+                if (matchActive && lockedLayout()) win.moveTop();
             }
         } catch {
             // ignore

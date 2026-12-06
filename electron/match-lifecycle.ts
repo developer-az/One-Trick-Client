@@ -146,3 +146,62 @@ export function describeEndMatchReason(input: EndMatchInput): string | null {
     }
     return `live_silent ${Math.round(input.liveSilenceMs / 1000)}s phase=${input.phase ?? 'null'}`;
 }
+
+/** Ends that rest only on silence: the game may just be too busy to answer. */
+export function isSilenceEnd(reason: string | null): boolean {
+    return !!reason && (reason.startsWith('live_silent') || reason.startsWith('menu_phase:'));
+}
+
+/** A port probe older than this does not count as fresh evidence. */
+export const LIVE_PORT_PROBE_FRESH_MS = 10_000;
+/** Silence past this ends the match even while the port still accepts (a hung game). */
+export const LIVE_PORT_HOLD_MAX_MS = 10 * 60_000;
+
+/**
+ * Whether a silence-based end may go ahead.
+ *
+ * A false end mid-game took the HUD down, popped the dashboard over League and
+ * wiped the match (Mayhem picks, event cursor); the next tick then started the
+ * "new" match and the overlay came back. Before trusting silence, ask the
+ * cheapest witness there is: does the game process still accept connections on
+ * the Live Client port? Alive means a hitch, not an end. Refused means gone.
+ * A stale or missing probe holds the end for one tick while a fresh one runs.
+ */
+export function silenceEndDecision(input: {
+    reason: string | null;
+    now: number;
+    liveSilenceMs: number;
+    probe: { at: number; alive: boolean } | null;
+}): 'end' | 'hold' | 'probe' {
+    if (!isSilenceEnd(input.reason)) return 'end';
+    if (input.liveSilenceMs >= LIVE_PORT_HOLD_MAX_MS) return 'end';
+    const fresh = input.probe !== null && input.now - input.probe.at < LIVE_PORT_PROBE_FRESH_MS;
+    if (!fresh) return 'probe';
+    return input.probe!.alive ? 'hold' : 'end';
+}
+
+/** A match end that is only silence is not proof enough to pop the dashboard at once. */
+export function endIsConfirmed(reason: string | null): boolean {
+    return !isSilenceEnd(reason);
+}
+
+/**
+ * The live board after an unconfirmed end belongs to the same game when its
+ * clock carries on from where the match stopped. Then the match resumes: the
+ * Mayhem picks, event cursor and identity are kept instead of wiped.
+ */
+export const RESUME_CLOCK_SLACK_SEC = 5;
+export const RESUME_WINDOW_MS = 10 * 60_000;
+
+export function isResumedMatch(input: {
+    endedGameTime: number | null;
+    endedByGame: boolean;
+    endConfirmed: boolean;
+    msSinceEnd: number;
+    liveGameTime: number | null;
+}): boolean {
+    if (input.endedGameTime === null || input.endedByGame || input.endConfirmed) return false;
+    if (input.msSinceEnd > RESUME_WINDOW_MS) return false;
+    if (input.liveGameTime === null || !Number.isFinite(input.liveGameTime)) return false;
+    return input.liveGameTime >= input.endedGameTime - RESUME_CLOCK_SLACK_SEC;
+}

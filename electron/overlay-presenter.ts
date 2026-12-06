@@ -19,7 +19,7 @@ import { isWinAlive, safeCall } from './safe-window';
 import { nativePresenterPath } from './paths';
 import { cropDirtyRect } from './presenter-frame';
 import { createPaintThrottle, type PaintRect } from './paint-throttle';
-import { PresenterSupervisor } from './presenter-supervisor';
+import { PresenterSupervisor, presenterPingVerdict } from './presenter-supervisor';
 
 export const PRESENTER_PIPE_NAME = '\\\\.\\pipe\\onetrick-presenter';
 export const PRESENTER_PROTOCOL_VERSION = 1;
@@ -215,8 +215,20 @@ class NativeSurface implements NativeSurfaceHandle {
      * a failed conversion can never displace the last good presenter image.
      */
     private lastValidatedFrame: PaintFrame | null = null;
-    private pingTimer: ReturnType<typeof setInterval> | null = null;    /** Last PONG (or READY) from the presenter; 0 before the first handshake. */
+    private pingTimer: ReturnType<typeof setInterval> | null = null;
+    /** Last PONG (or READY) from the presenter; 0 before the first handshake. */
     private lastPongAt = 0;
+    /** When the oldest PING still waiting for its PONG was sent; null when none is. */
+    private pingOutstandingSince: number | null = null;
+    /** When the ping interval last ran: a late tick means our loop stalled, not the presenter. */
+    private lastPingTickAt = 0;
+    /**
+     * Self-heal timer. A presenter that went down used to wait for the game
+     * monitor's 20 s keep-on-top poll before anything respawned it, so every
+     * crash or pipe drop blanked the overlay for up to 20 s. The surface now
+     * re-arms itself at the supervisor's backoff.
+     */
+    private healTimer: ReturnType<typeof setTimeout> | null = null;
     private lastReloadAt = 0;
     private supervisor = new PresenterSupervisor();
     private spawning: Promise<void> | null = null;
@@ -332,21 +344,56 @@ class NativeSurface implements NativeSurfaceHandle {
             console.warn('[presenter] overlay load failed', error);
             overlayLog('presenter-load-failed', { error: String(error) });
         });
-        this.pingTimer = setInterval(() => {
-            if (this.destroyed) return;
-            if (this.spawning !== null) return;
-            if (!this.isLive()) {
-                this.markDown('ping-no-live-presenter');
+        this.pingTimer = setInterval(() => this.pingTick(), PING_EVERY_MS);
+    }
+
+    private pingTick(): void {
+        if (this.destroyed) return;
+        const now = Date.now();
+        const verdict = presenterPingVerdict({
+            now,
+            lastTickAt: this.lastPingTickAt,
+            outstandingSince: this.pingOutstandingSince,
+            pingEveryMs: PING_EVERY_MS,
+            timeoutMs: PING_TIMEOUT_MS,
+        });
+        this.lastPingTickAt = now;
+        if (this.spawning !== null) return;
+        if (!this.isLive()) {
+            this.markDown('ping-no-live-presenter');
+            return;
+        }
+        if (verdict === 'loop-stalled') {
+            // The PONG may be sitting unread behind this timer: start the wait over.
+            if (this.pingOutstandingSince !== null) this.pingOutstandingSince = now;
+        } else if (verdict === 'timeout') {
+            overlayLog('presenter-ping-timeout', {
+                sinceMs: now - (this.pingOutstandingSince ?? now),
+                sincePongMs: now - this.lastPongAt,
+            });
+            this.markDown('ping-timeout');
+            return;
+        }
+        if (this.pingOutstandingSince === null) this.pingOutstandingSince = now;
+        this.send(MSG_PING, Buffer.alloc(0));
+    }
+
+    /** Try a respawn at `atMs` (the supervisor decides whether it is allowed then). */
+    private scheduleHeal(atMs: number): void {
+        if (this.destroyed) return;
+        if (this.healTimer) clearTimeout(this.healTimer);
+        const wait = Math.max(0, atMs - Date.now());
+        this.healTimer = setTimeout(() => {
+            this.healTimer = null;
+            if (this.destroyed || this.isLive()) return;
+            // A spawn still settling owns the next decision; look again shortly.
+            if (this.spawning) {
+                this.scheduleHeal(Date.now() + 250);
                 return;
             }
-            const sinceMs = Date.now() - this.lastPongAt;
-            if (sinceMs > PING_TIMEOUT_MS) {
-                overlayLog('presenter-ping-timeout', { sinceMs });
-                this.markDown('ping-timeout');
-                return;
-            }
-            this.send(MSG_PING, Buffer.alloc(0));
-        }, PING_EVERY_MS);
+            this.respawn();
+        }, wait);
+        this.healTimer.unref?.();
     }
 
     private async spawnAndConnect(): Promise<void> {
@@ -428,6 +475,7 @@ class NativeSurface implements NativeSurfaceHandle {
         }
         this.alive = true;
         this.lastPongAt = Date.now();
+        this.pingOutstandingSince = null;
         this.supervisor.noteReady(Date.now());
         this.send(MSG_CAPTURE, Buffer.from([this.captureProtection ? 1 : 0]));
         this.send(MSG_CLICKTHROUGH, Buffer.from([1]));
@@ -451,6 +499,7 @@ class NativeSurface implements NativeSurfaceHandle {
         if (type === MSG_PONG) {
             // Liveness reply: reset the wedged-presenter clock, nothing else.
             this.lastPongAt = Date.now();
+            this.pingOutstandingSince = null;
             return;
         }
         if (type === MSG_READY) {
@@ -492,6 +541,8 @@ class NativeSurface implements NativeSurfaceHandle {
             overlayLog('presenter-down', { reason });
             this.onDown();
         }
+        // Heal on our own clock (the supervisor's backoff), not the next poll.
+        this.scheduleHeal(Date.now());
     }
 
     /**
@@ -723,7 +774,11 @@ class NativeSurface implements NativeSurfaceHandle {
         if (this.destroyed || this.osrWin.isDestroyed()) return;
         if (this.spawning) return;
         const action = this.supervisor.decide(Date.now(), { wanted: !this.destroyed });
-        if (action.kind === 'none' || action.kind === 'wait') return;
+        if (action.kind === 'none') return;
+        if (action.kind === 'wait') {
+            this.scheduleHeal(action.untilMs);
+            return;
+        }
         if (action.kind === 'fallback') {
             overlayLog('presenter-fallback', { reason: action.reason });
             if (!this.fallbackNotified) {
@@ -862,6 +917,10 @@ class NativeSurface implements NativeSurfaceHandle {
         if (this.pingTimer) {
             clearInterval(this.pingTimer);
             this.pingTimer = null;
+        }
+        if (this.healTimer) {
+            clearTimeout(this.healTimer);
+            this.healTimer = null;
         }
         if (this.socket) {
             this.socket.removeAllListeners();
