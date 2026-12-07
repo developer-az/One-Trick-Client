@@ -3,6 +3,7 @@ import { isDesktop } from '../hooks';
 import type { Champion } from '../../logic/pykeLogic';
 import { findAugment, rankMayhemChoices, searchAugments, suggestMayhemAugments } from '../../logic/mayhem';
 import type { MayhemAugment } from '../../logic/mayhem/types';
+import { MAYHEM_MAX_OFFERS } from '../../logic/mayhem/offerLimits';
 import { useMayhemBundle } from '../mayhem/useMayhemBundle';
 import { Badge, Card, CardHeader, EmptyState, Portrait } from '../ui';
 import { LiveBuildCard } from '../LiveBuildCard';
@@ -55,8 +56,8 @@ export const MayhemView: React.FC<{
     });
     void api.getMayhemRoll?.().then((res) => {
       if (res?.success && res.roll?.length) {
-        setRollIds(res.roll.slice(0, 3));
-        saveIds(ROLL_KEY, res.roll.slice(0, 3));
+        setRollIds(res.roll.slice(0, MAYHEM_MAX_OFFERS));
+        saveIds(ROLL_KEY, res.roll.slice(0, MAYHEM_MAX_OFFERS));
       }
     });
   };

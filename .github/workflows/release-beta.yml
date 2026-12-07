@@ -1,0 +1,150 @@
+name: Beta Release
+
+# Cut a beta by pushing a tag vX.Y.Z-beta.N (e.g. v1.8.0-beta.7). Nothing else is
+# required: no approvals, no environments, no secrets beyond the built-in GITHUB_TOKEN.
+# Builds the same thing as scripts/package-test-build.ps1 (native overlay backend stamped,
+# ffmpeg excluded, zip + NSIS installer) and publishes a GitHub PRE-release titled
+# "One Trick X.Y.Z Beta N" with notes from the matching CHANGELOG.md section.
+# Stable tags (vX.Y.Z) are handled by release.yml, which ignores -beta. tags.
+on:
+  push:
+    tags:
+      - 'v*-beta.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-beta-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  native-helpers:
+    # Same cross-compile as ci.yml / release.yml (gcc-mingw-w64 on Linux).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - name: Cross-compile keyhook and presenter
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64
+          npm run build:keyhook
+          npm run build:presenter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-helpers
+          path: |
+            native/bin/onetrick-keys.exe
+            native/bin/onetrick-presenter.exe
+          if-no-files-found: error
+
+  beta:
+    needs: native-helpers
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+
+      - name: Parse tag
+        id: tag
+        shell: bash
+        run: |
+          node scripts/release-notes.mjs parse-tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+          pkg=$(node -p "require('./package.json').version")
+          ver=$(node scripts/release-notes.mjs parse-tag "$GITHUB_REF_NAME" | sed -n 's/^version=//p')
+          if [ "$pkg" != "$ver" ]; then
+            echo "::warning::package.json is $pkg but the tag says $ver; the build is stamped $ver from the tag."
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-helpers
+          path: native/bin
+
+      - name: Packaging metadata and release pipeline checks
+        run: |
+          npm run verify:packaging
+          npx --yes tsx verify_release_pipeline.ts
+          npm run verify:native-presenter
+
+      - name: Build app, electron main
+        run: |
+          npm run build
+          npm run electron:build
+          npm run verify:electron-paths
+
+      - name: Beta builder config (no ffmpeg, native overlay stamped)
+        run: node scripts/write-beta-config.mjs "${{ steps.tag.outputs.label }}" "${{ steps.tag.outputs.version }}" native build-scratch.json
+
+      - name: electron-builder (zip + NSIS installer)
+        run: npx electron-builder --config build-scratch.json --win zip nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Verify artifacts
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -e
+          ls -l release
+          test -s "release/One.Trick.Setup.$VERSION.exe"
+          test -s "release/One.Trick.$VERSION.zip"
+          test -f release/win-unpacked/resources/onetrick-presenter.exe
+          test -f release/win-unpacked/resources/onetrick-keys.exe
+          if [ -e release/win-unpacked/resources/ffmpeg.exe ]; then echo "ffmpeg.exe must not ship in betas"; exit 1; fi
+          node -e "const a=require('@electron/asar');const p=JSON.parse(a.extractFile('release/win-unpacked/resources/app.asar','package.json').toString());if(p.version!==process.env.VERSION||p.overlayBackend!=='native'||!p.testBuildLabel){console.error('stamp wrong',p.version,p.overlayBackend,p.testBuildLabel);process.exit(1)}console.log('stamped',p.version,p.overlayBackend,p.testBuildLabel)"
+
+      - name: Release notes
+        id: notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          {
+            echo "**${{ steps.tag.outputs.title }}** (pre-release)"
+            echo
+            if node scripts/release-notes.mjs notes "$VERSION" > section.md; then
+              cat section.md
+            else
+              echo "::warning::No '## $VERSION' section in CHANGELOG.md; publishing without notes."
+              echo "No changelog entry was written for this beta."
+            fi
+            echo
+            echo "### Install"
+            echo "Run **One.Trick.Setup.$VERSION.exe**. It upgrades the installed One Trick in place (same folder, shortcuts, settings), closes a running One Trick itself, and needs no administrator. The zip is a portable copy and does not replace the installed one."
+          } > release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-beta
+          path: |
+            release/One.Trick.Setup.*.exe
+            release/One.Trick.Setup.*.exe.blockmap
+            release/One.Trick.*.zip
+
+      - name: Publish pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          TITLE: ${{ steps.tag.outputs.title }}
+        run: |
+          set -e
+          assets=("release/One.Trick.Setup.$VERSION.exe" "release/One.Trick.$VERSION.zip")
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$TITLE" --notes-file release-notes.md --prerelease --latest=false
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --title "$TITLE" --notes-file release-notes.md --prerelease --latest=false
+          fi

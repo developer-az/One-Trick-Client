@@ -118,27 +118,27 @@ export const OverlayMayhemPanel: React.FC<{
   return (
     <div className="hud-overlay-panel pointer-events-none">
       <div className="hud-chrome-header !py-1 !px-2 flex items-center justify-between gap-2">
-        <div className="hud-chrome-title !text-[11px] truncate">Augments · {championName}</div>
-        {pickHint ? <div className="hud-chrome-meta !text-[11px] shrink-0">{pickHint}</div> : null}
+        <div className="hud-chrome-title !text-[12px] truncate">Augments · {championName}</div>
+        {pickHint ? <div className="hud-chrome-meta !text-[12px] shrink-0">{pickHint}</div> : null}
       </div>
 
       <div className="relative z-10 px-2 py-1.5">
         {best ? (
           <div className="flex items-center gap-1.5 mb-1.5">
             <span
-              className="text-[10px] font-bold uppercase tracking-[0.14em] px-1.5 py-0.5 rounded"
+              className="text-[11px] font-bold uppercase tracking-[0.12em] px-2 py-0.5 rounded"
               style={{ background: 'rgba(53,208,186,0.16)', color: 'var(--ov-teal)' }}
             >
               Pick {best.rank}
             </span>
-            <span className="text-[12px] font-semibold truncate" style={{ color: 'var(--ov-text)' }}>
+            <span className="text-[14px] font-bold truncate" style={{ color: 'var(--ov-text)' }}>
               {best.name}
             </span>
           </div>
         ) : null}
 
         {ranked.length ? (
-          <ol className="space-y-1">
+          <ol className="space-y-1.5">
             {ranked.map((row) => {
               const isBest = row.rank === best?.rank;
               const unknown = isUnknownMayhemAugmentId(row.augmentId);
@@ -157,21 +157,21 @@ export const OverlayMayhemPanel: React.FC<{
               return (
                 <li
                   key={row.augmentId}
-                  className="flex items-start gap-1.5 text-[11px] leading-snug"
-                  style={isBest ? { opacity: 1 } : { opacity: 0.72 }}
+                  className="flex items-start gap-2 text-[12px] leading-snug"
+                  style={isBest ? { opacity: 1 } : { opacity: 0.8 }}
                 >
                   <span
-                    className="ot-num font-bold w-3 shrink-0 text-right"
+                    className="ot-num font-bold w-4 shrink-0 text-right"
                     style={{ color: isBest ? 'var(--ov-teal)' : 'var(--ov-text-2)' }}
                   >
                     {row.rank}
                   </span>
                   <span className="min-w-0">
-                    <span className="font-medium" style={{ color: nameTone }}>
+                    <span className={isBest ? 'font-bold' : 'font-medium'} style={{ color: nameTone }}>
                       {row.name}
                     </span>
                     <span
-                      className="ml-1 text-[9px] font-bold uppercase tracking-wider"
+                      className="ml-1.5 text-[10px] font-bold uppercase tracking-wider"
                       style={{ color: verdictTone }}
                     >
                       {unknown
@@ -191,22 +191,22 @@ export const OverlayMayhemPanel: React.FC<{
             })}
           </ol>
         ) : (
-          <p className="text-[11px]" style={{ color: 'var(--ov-text-2)' }}>
+          <p className="text-[12px]" style={{ color: 'var(--ov-text-2)' }}>
             PageDown scans · PageUp closes
           </p>
         )}
 
         {owned && owned.length > 0 ? (
           <div
-            className="hud-chrome-meta !text-[10px] mt-1 truncate"
+            className="hud-chrome-meta !text-[11px] mt-1.5 truncate"
             title={owned.map((aug) => aug.name).join(', ')}
           >
-            Have {owned.length}/4 · {owned.map((aug) => aug.name).join(', ')}
+            Have {owned.length}/{Math.max(4, owned.length)} · {owned.map((aug) => aug.name).join(', ')}
           </div>
         ) : null}
 
         {waitingForDeath ? (
-          <div className="hud-chrome-meta !text-[10px] mt-1">Opens again at the next augment</div>
+          <div className="hud-chrome-meta !text-[11px] mt-1.5">Opens again at the next augment</div>
         ) : null}
       </div>
     </div>

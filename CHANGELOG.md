@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.8.0-beta.8
+
+- ARAM Mayhem now works with four augment cards on screen (the Maestro headliner lets you choose from 4). Every part of the pipeline used to cut a roll to three: the HUD payload, the offer stabiliser, ranking and the Mayhem page. A four-card roll is now shown whole, ranked as a roll, and a partial read of it no longer flaps down to three. Three-card rolls behave exactly as before.
+- The overlay window is repainted every 2 seconds and again the moment League is activated or the display mode changes. Windows can drop a layered window's surface without any message while the window stays "visible", which looks like the overlay vanishing until something redraws it. A window that gets hidden by something else is shown again and logged.
+- The overlay no longer stops lifting itself above League when Windows reports a D3D full-screen game. League in full-screen with optimizations reports that state while still being composited over, so the old guard could leave the overlay permanently behind the game. Repeated fights over the top spot are still rate limited.
+
+## 1.8.0-beta.7
+
+- The overlay stays above League. The native presenter re-asserts its z-order every 50 ms, so when League takes the top spot the overlay is back in 37-50 ms instead of about 880 ms.
+- The presenter heals itself: if it dies or wedges, One Trick restarts it without waiting for the next match. Its health pings now account for One Trick's own stalls, so a busy app is no longer mistaken for a hung presenter.
+- Red-side games: One Trick now identifies you by your account identity instead of by team slot, so the overlay no longer treats a red-side player as someone else.
+- No more false match ends. The Live Client port is the witness: a match is only over when the game itself stops answering, not when a single poll fails. If One Trick restarts mid-game it resumes the match and keeps your Mayhem picks.
+- Shop prices and skin names are no longer read as augments, so they cannot open the Mayhem panel.
+- Every beta now ships One.Trick.Setup.<version>.exe next to the zip. Run it to upgrade the installed copy in place (same folder and shortcuts, no administrator, it closes a running One Trick for you), so your shortcuts launch the beta you just installed.
+- The overlay is no longer subject to Chromium's occlusion throttling, so it keeps painting at full rate while League covers it.
+- The dashboard no longer steals focus from League during a match.
+- The fallback overlay (non-native backend) re-covers the display after a resolution or DPI change.
+- Mayhem: a roll that is queued behind another one no longer loses a pick, and a roll is read within about 0.6 s of a death once you have four picks.
+- Overlay text is easier to read mid-fight: larger buy tags, step badges and Mayhem verdicts, a bolder best-pick row, and a roomier loading card.
+- Dashboard: the client-closed Home says "Waiting for League", secondary text meets WCAG AA contrast on every theme, and the pet and licence strip no longer overlap scrolled content.
+
 ## 1.7.0
 
 - New visual pass for the companion app: refined theme, bracketed card markers, tactile button states, and smoother view changes using View Transitions. No added bundle size or overlay cost.

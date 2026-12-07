@@ -7,6 +7,7 @@ import {
 } from './synergy';
 import { isLiveMayhemAugment } from './bundleSanitize';
 import { isUnknownMayhemAugmentId, unknownMayhemAugmentLabel } from './match';
+import { MAYHEM_MAX_OFFERS } from './offerLimits';
 import type { MayhemAugment, MayhemBundle, MayhemVerdict, RankedMayhemChoice } from './types';
 
 function byId(bundle: MayhemBundle): Map<string, MayhemAugment> {
@@ -241,7 +242,7 @@ export function rankMayhemChoices(
   const uniqueCandidates = [...new Set(candidateIds)].filter(Boolean);
   const knownCandidateIds = uniqueCandidates.filter((id) => map.has(id));
   const unknownCandidateIds = uniqueCandidates.filter((id) => !map.has(id));
-  const rollMode = uniqueCandidates.length > 0 && uniqueCandidates.length <= 3;
+  const rollMode = uniqueCandidates.length > 0 && uniqueCandidates.length <= MAYHEM_MAX_OFFERS;
 
   const ranked: RankedMayhemChoice[] = knownCandidateIds.map((id) => {
     const aug = map.get(id)!;

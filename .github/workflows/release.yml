@@ -4,12 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+      # Betas (vX.Y.Z-beta.N) are built and published by release-beta.yml.
+      - '!v*-beta.*'
 
 permissions:
   contents: write
 
 jobs:
   quality-gates:
+    if: ${{ !contains(github.ref_name, '-beta.') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -131,15 +134,19 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q gcc-mingw-w64-x86-64
           npm run build:keyhook
+          npm run build:presenter
 
       - name: Upload hotkey helper
         uses: actions/upload-artifact@v4
         with:
           name: onetrick-keys
-          path: native/bin/onetrick-keys.exe
+          path: |
+            native/bin/onetrick-keys.exe
+            native/bin/onetrick-presenter.exe
           if-no-files-found: error
 
   release-electron:
+    if: ${{ !contains(github.ref_name, '-beta.') }}
     needs: quality-gates
     runs-on: windows-latest
     steps:
