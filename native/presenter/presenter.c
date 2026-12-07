@@ -63,6 +63,11 @@
 #define ZGUARD_MS 50
 // State line cadence (diagnostic only).
 #define STATE_EVERY_TICKS (1000 / ZGUARD_MS)
+// DWM can drop a layered window's redirection surface (display mode change, GPU
+// reset, leaving exclusive fullscreen) without telling us; the window stays
+// "visible" and topmost but draws nothing until the next UpdateLayeredWindow.
+// A static HUD sends no frames, so the last bitmap is pushed again on a timer.
+#define REPAINT_EVERY_TICKS (2000 / ZGUARD_MS)
 // Another topmost window that keeps raising itself (a second overlay) must
 // not turn the guard into a 20 Hz z-order fight. After this many lifts over
 // the same window inside FIGHT_WINDOW_MS we lift at most once per
@@ -116,6 +121,7 @@ static DWORD g_fightStart = 0, g_fightLifts = 0, g_lastLiftAt = 0;
 static int g_stateTicks = 0;
 static int g_lastQuns = -1;
 static DWORD g_qunsReadAt = 0;
+static unsigned g_repaintTicks = 0;
 
 static char *nextArg(char **cursor) {
     char *p = *cursor;
@@ -468,10 +474,10 @@ static void logState(HWND hwnd, int covered) {
     foregroundExe(fg, exe, sizeof(exe));
     char state[512];
     snprintf(state, sizeof(state),
-        "state shown=%d visible=%d topmost=%d covered=%d fgAbove=%d fgFull=%d quns=%d fg=%s",
+        "state shown=%d visible=%d topmost=%d cloaked=%d covered=%d fgAbove=%d fgFull=%d quns=%d fg=%s",
         g_shown, IsWindowVisible(hwnd) ? 1 : 0,
         (GetWindowLongPtrA(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) ? 1 : 0,
-        covered, fgAbove, fgFull, qunsState, exe);
+        isCloaked(hwnd) ? 1 : 0, covered, fgAbove, fgFull, qunsState, exe);
     DWORD now = GetTickCount();
     if (strcmp(state, g_lastState) != 0 || now - g_lastStateLog >= 60000) {
         snprintf(g_lastState, sizeof(g_lastState), "%s", state);
@@ -493,13 +499,21 @@ static int zGuard(HWND hwnd) {
         g_fightHwnd = NULL;
         g_fightLifts = 0;
     }
+    if (foregroundChanged) present(); // the game was just activated: repaint with it
+    // Something hid us (not a SHOW/HIDE from the driver): bring the window back.
+    if (!IsWindowVisible(hwnd)) {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        present();
+        logLine("self-hidden-restored");
+    }
     LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
     int topmost = (style & WS_EX_TOPMOST) != 0;
     HWND cover = topmost ? coveringTopmost(hwnd) : NULL;
     if (topmost && !cover) return 0;
-    // Exclusive D3D fullscreen cannot be drawn over; lifting would only fight
-    // DXGI. Re-assert the lost TOPMOST bit, nothing else.
-    if (topmost && queryNotificationState(foregroundChanged) == 3) return 1;
+    // quns==3 (D3D fullscreen) is logged by logState but never a reason to stop
+    // lifting: with fullscreen optimizations League reports 3 while still being a
+    // flip-model window DWM composes over, and SetWindowPos on our own window
+    // cannot disturb the game's swap chain. A real fight is bounded by FIGHT_LIFTS.
     DWORD now = GetTickCount();
     if (cover && cover == g_fightHwnd) {
         if (now - g_fightStart > FIGHT_WINDOW_MS) {
@@ -541,6 +555,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         return 0;
     case WM_DISPLAYCHANGE:
         logLine("display-change"); // Electron re-sends BOUNDS.
+        if (g_shown) present();
         return 0;
     case WM_NCHITTEST:
         if (g_clickThrough) return HTTRANSPARENT;
@@ -564,6 +579,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_TIMER: {
         if (wParam != TIMER_ZGUARD) return 0;
         int covered = zGuard(hwnd);
+        if (g_shown && ++g_repaintTicks >= REPAINT_EVERY_TICKS) {
+            g_repaintTicks = 0;
+            present();
+        }
         if (++g_stateTicks >= STATE_EVERY_TICKS) {
             g_stateTicks = 0;
             logState(hwnd, covered);

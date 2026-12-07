@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0-beta.8
+
+- ARAM Mayhem now works with four augment cards on screen (the Maestro headliner lets you choose from 4). Every part of the pipeline used to cut a roll to three: the HUD payload, the offer stabiliser, ranking and the Mayhem page. A four-card roll is now shown whole, ranked as a roll, and a partial read of it no longer flaps down to three. Three-card rolls behave exactly as before.
+- The overlay window is repainted every 2 seconds and again the moment League is activated or the display mode changes. Windows can drop a layered window's surface without any message while the window stays "visible", which looks like the overlay vanishing until something redraws it. A window that gets hidden by something else is shown again and logged.
+- The overlay no longer stops lifting itself above League when Windows reports a D3D full-screen game. League in full-screen with optimizations reports that state while still being composited over, so the old guard could leave the overlay permanently behind the game. Repeated fights over the top spot are still rate limited.
+
 ## 1.8.0-beta.7
 
 - The overlay stays above League. The native presenter re-asserts its z-order every 50 ms, so when League takes the top spot the overlay is back in 37-50 ms instead of about 880 ms.
