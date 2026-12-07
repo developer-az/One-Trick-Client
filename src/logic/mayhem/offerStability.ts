@@ -1,4 +1,5 @@
 import { isUnknownMayhemAugmentId } from './match';
+import { MAYHEM_MAX_OFFERS, MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 
 export function isMayhemRerollOcrText(ocrText: string): boolean {
   return /\breroll\b/i.test(ocrText);
@@ -13,7 +14,7 @@ function freshOfferIds(matched: string[]): string[] {
   const out: string[] = [];
   for (const id of matched) {
     if (id && !out.includes(id)) out.push(id);
-    if (out.length >= 3) break;
+    if (out.length >= MAYHEM_MAX_OFFERS) break;
   }
   return out;
 }
@@ -61,7 +62,9 @@ export function stabilizeMayhemOffers(
   // a pick the player can no longer take. An all-placeholder roll replacing
   // another all-placeholder roll is display-only and stays allowed either way.
   const placeholderOnly =
-    allUnknown && previous.some((id) => !isUnknownMayhemAugmentId(id)) && next.length < 3;
+    allUnknown &&
+    previous.some((id) => !isUnknownMayhemAugmentId(id)) &&
+    next.length < MAYHEM_MIN_FULL_ROLL;
   if (isMayhemRerollOcrText(ocrText) && !allUnknown) state.rerollPending = true;
 
   if (!sessionActive) {
@@ -79,12 +82,12 @@ export function stabilizeMayhemOffers(
   if (isNewMayhemOfferRoll(previous, next)) {
     // An all-unknown frame cannot prove a reroll (see above), so it never arms
     // the fast poll — even when there is no known roll to protect.
-    state.rerollPending = !allUnknown && next.length < 3;
+    state.rerollPending = !allUnknown && next.length < MAYHEM_MIN_FULL_ROLL;
     return next;
   }
 
   if (state.rerollPending) {
-    if (next.length >= 3) {
+    if (next.length >= MAYHEM_MIN_FULL_ROLL) {
       state.rerollPending = false;
       return next;
     }
@@ -93,9 +96,19 @@ export function stabilizeMayhemOffers(
   }
 
   if (next.length === 0) return previous;
-  if (next.length >= 3) return next;
+  // A four-card roll read as three of its four cards (one title missed by the
+  // OCR) is the same roll: it must not flap down to three. Only a strict subset
+  // counts; a read that carries an id the roll never had is a different roll.
+  if (
+    previous.length > MAYHEM_MIN_FULL_ROLL &&
+    next.length < previous.length &&
+    next.every((id) => previous.includes(id))
+  ) {
+    return previous;
+  }
+  if (next.length >= MAYHEM_MIN_FULL_ROLL) return next;
   if (previous.length === 0) return next;
-  if (previous.length >= 3 && next.length < 3) return previous;
+  if (previous.length >= MAYHEM_MIN_FULL_ROLL && next.length < MAYHEM_MIN_FULL_ROLL) return previous;
   if (next.length < previous.length) return previous;
   if (previous.length >= 2 && next.length === 2 && !setsEqual(previous, next)) {
     return mergeOfferIds(previous, next);
@@ -110,12 +123,12 @@ function setsEqual(a: string[], b: string[]): boolean {
   return sa.every((v, i) => v === sb[i]);
 }
 
-/** Combine partial reads (e.g. 2+1 across OCR frames) up to three distinct ids. */
+/** Combine partial reads (e.g. 2+1 across OCR frames) up to the roll cap of distinct ids. */
 function mergeOfferIds(previous: string[], next: string[]): string[] {
   const out: string[] = [];
   for (const id of [...previous, ...next]) {
     if (id && !out.includes(id)) out.push(id);
-    if (out.length >= 3) break;
+    if (out.length >= MAYHEM_MAX_OFFERS) break;
   }
   return out;
 }

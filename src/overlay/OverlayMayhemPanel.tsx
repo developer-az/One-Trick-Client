@@ -201,7 +201,7 @@ export const OverlayMayhemPanel: React.FC<{
             className="hud-chrome-meta !text-[11px] mt-1.5 truncate"
             title={owned.map((aug) => aug.name).join(', ')}
           >
-            Have {owned.length}/4 · {owned.map((aug) => aug.name).join(', ')}
+            Have {owned.length}/{Math.max(4, owned.length)} · {owned.map((aug) => aug.name).join(', ')}
           </div>
         ) : null}
 

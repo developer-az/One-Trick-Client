@@ -13,6 +13,7 @@
 import { CHAMPION_POSITIONS } from '../championPositions';
 import { isLiveMayhemAugment } from './bundleSanitize';
 import { fuzzyNameScore, normalizeName, unknownMayhemAugmentId } from './match';
+import { MAYHEM_MAX_OFFERS, MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 import type { MayhemCardSlot } from './ocrOutput';
 import type { MayhemAugment, MayhemRarity } from './types';
 
@@ -85,7 +86,7 @@ const LONE_CARD_Y_DRIFT = 0.02;
 const LONE_CARD_TIMEOUT_MS = 10_000;
 const LONE_CARD_IGNORE_MS = 60_000;
 /** Maestro headliner deals a fourth card; accept up to four on a full row. */
-const MAX_CARDS = 4;
+const MAX_CARDS = MAYHEM_MAX_OFFERS;
 
 /** Shop chrome that proves an all-unknown row is an offer, not a scoreboard. */
 const SHOP_EVIDENCE = /\b(silver|gold|prismatic|reroll|augment|choose\s+an\s+augment|select\s+an\s+augment)\b/i;
@@ -332,9 +333,9 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   const cardCount = rows.length;
   // Authoritative acceptance is a full roll, never a stray/settled lone card:
   // three zones, or all four when the frame carries a four-card row.
-  const requiredCards = cardCount >= 4 ? 4 : 3;
+  const requiredCards = cardCount >= MAYHEM_MAX_OFFERS ? MAYHEM_MAX_OFFERS : MAYHEM_MIN_FULL_ROLL;
 
-  if (cardCount < 3) {
+  if (cardCount < MAYHEM_MIN_FULL_ROLL) {
     // No roll-shaped frame: never accept, pick or evict from it. A single card
     // is the only case with a confirmation state of its own.
     if (cardCount !== 1) {

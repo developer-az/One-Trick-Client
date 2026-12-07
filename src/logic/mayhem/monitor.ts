@@ -34,6 +34,7 @@ import {
 } from './pickCount';
 import { MAYHEM_AUGMENT_LEVELS } from './augmentSchedule';
 import { nextMayhemPickLevel } from './pickPhase';
+import { MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 import { isMayhemAugmentHudVisible, MIN_SINGLE_OFFER_SCANS } from './visibility';
 
 /** Bounded discovery: at most one scan per this window (foreground-only). */
@@ -510,7 +511,7 @@ export async function runMayhemMonitorScan(
   // an empty/partial read, and a placeholder row is not proof of an offer. A
   // frame with no known id at all (junk) still counts nothing.
   const proofOffers =
-    offers >= 2 || (offers >= 1 && read.frameDisplayCount >= 3)
+    offers >= 2 || (offers >= 1 && read.frameDisplayCount >= MAYHEM_MIN_FULL_ROLL)
       ? Math.max(offers, 2)
       : offers;
   if (read.fresh) {

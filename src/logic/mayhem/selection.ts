@@ -11,6 +11,7 @@
  * cursor is outside every card; the caller then records the pick without an
  * augment id instead of inventing one.
  */
+import { MAYHEM_MAX_OFFERS, MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 
 export interface MayhemCardCursor {
   /** Cursor x normalized to the captured offer band (0..1). */
@@ -38,7 +39,7 @@ const CARD_CLICK_MAX_Y = 0.94;
 
 /** The card columns for a roll of `cardCount` cards. */
 export function mayhemCardColumns(cardCount: number): readonly number[] {
-  return cardCount >= 4 ? MAYHEM_FOUR_CARD_COLUMNS : MAYHEM_THREE_CARD_COLUMNS;
+  return cardCount >= MAYHEM_MAX_OFFERS ? MAYHEM_FOUR_CARD_COLUMNS : MAYHEM_THREE_CARD_COLUMNS;
 }
 
 /**
@@ -78,7 +79,7 @@ export function pickedMayhemAugment(
   cursor: MayhemCardCursor | null | undefined
 ): { id: string; index: number } | null {
   const count = rollIds.length;
-  if (count < 3 || count > 4) return null;
+  if (count < MAYHEM_MIN_FULL_ROLL || count > MAYHEM_MAX_OFFERS) return null;
   const index = mayhemCardIndexAtCursor(cursor, count);
   if (index == null) return null;
   const id = rollIds[index];

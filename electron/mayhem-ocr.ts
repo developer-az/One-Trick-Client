@@ -574,7 +574,14 @@ export async function detectMayhemOffers(
     });
     const decision: MayhemFrameDecision =
       !opts.forcedManual && evidence.decision === 'preview' ? 'unverified' : evidence.decision;
-    const acceptedIds = decision === 'accept' ? evidence.ids : [];
+    // The pipeline reads the cards on screen; the stability guard decides what
+    // the roll is. They agree on a whole screen, and differ only when a four-card
+    // roll is read as three of its cards (one title missed): that is the same
+    // roll, never a drop to three.
+    const acceptedIds =
+      decision === 'accept'
+        ? stabilizeMayhemOffers(lastOfferIds, evidence.ids, parsed.text, retainOffersOnEmptyMatch, offerStability)
+        : [];
     const frameIds = decision === 'accept' ? evidence.knownIds : [];
     logMayhemFrame({
       reason: evidence.reasons.join(','),
@@ -595,9 +602,6 @@ export async function detectMayhemOffers(
       cursor: parsed.cursor ? `${parsed.cursor.x},${parsed.cursor.y}` : 'none',
     });
     if (decision === 'accept') {
-      // Keep reroll/fast-poll bookkeeping; the pipeline owns the display ids
-      // (so a four-card roll is not re-capped by stabilize's 3-id helper).
-      stabilizeMayhemOffers(lastOfferIds, acceptedIds, parsed.text, retainOffersOnEmptyMatch, offerStability);
       lastOfferIds = acceptedIds;
     }
     return ran(

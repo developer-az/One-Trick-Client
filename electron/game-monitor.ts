@@ -134,6 +134,7 @@ import {
 import { isMayhemAugmentHudVisible } from '../src/logic/mayhem/visibility';
 import { isUnknownMayhemAugmentId } from '../src/logic/mayhem/match';
 import { pickedMayhemAugment, type MayhemCardCursor } from '../src/logic/mayhem/selection';
+import { MAYHEM_MIN_FULL_ROLL } from '../src/logic/mayhem/offerLimits';
 import { decideMayhemPageUp } from '../src/logic/mayhem/hotkey';
 import { loadMayhemBundle, refreshMayhemBundleIfStale } from './mayhem-data';
 import { getLiveBuild } from './live-builds';
@@ -2144,13 +2145,13 @@ async function tickMayhemOcr(): Promise<void> {
         const onScreen = mayhemAugmentHudShouldShow();
         setMayhemOcrRetainOffers(onScreen);
         const rerollPending = isMayhemOcrRerollPending();
-        const needThirdCard = mayhemOfferIds.length > 0 && mayhemOfferIds.length < 3;
+        const needThirdCard = mayhemOfferIds.length > 0 && mayhemOfferIds.length < MAYHEM_MIN_FULL_ROLL;
         minGap = onScreen
             ? rerollPending
                 ? 550
                 : needThirdCard
                   ? 450
-                  : mayhemOfferIds.length >= 3
+                  : mayhemOfferIds.length >= MAYHEM_MIN_FULL_ROLL
                     ? mayhemMonitorState.noTitleScans > 0
                         ? 450
                         : 850
