@@ -11,6 +11,14 @@ import { getAppSettings } from './app-settings';
 import { getKeyHookStatus } from './global-key-hook';
 import { attachNativeSurface, createOsrWindow, type NativeSurfaceHandle } from './overlay-presenter';
 import {
+    explicitSavedBackend,
+    backendSettingsFields,
+    resolveOverlayBackend,
+    shouldClearFallbackLatch,
+    type OverlayBackend,
+    type OverlayBackendSource,
+} from './overlay-backend';
+import {
     pageReadyAfterBeat,
     resetPageReadiness,
     type OverlayPageBeat,
@@ -62,8 +70,12 @@ let overlayWin: BrowserWindow | null = null;
  * plain Win32 layered window. Unlocked/align modes always use the
  * Electron window — the presenter is paint-only.
  */
-export type OverlayBackend = 'electron' | 'native';
+export type { OverlayBackend } from './overlay-backend';
 let backend: OverlayBackend = 'electron';
+/** Where `backend` came from (logged at every surface creation). */
+let backendSource: OverlayBackendSource = 'default';
+/** The user's explicit saved choice; the only backend value ever written to disk. */
+let explicitBackendChoice: OverlayBackend | null = null;
 /** Offscreen renderer window, native backend only. */
 let osrWin: BrowserWindow | null = null;
 /** Presenter sidecar handle, native backend only. */
@@ -73,10 +85,12 @@ let electronSurfaceActive = false;
 /** One fallback per process is enough; the log keeps the reason. */
 let fallbackCount = 0;
 /**
- * Once the presenter falls back, the process stays on the Electron overlay.
- * loadSettings() re-derives the backend from disk/packaging on every
+ * Once the presenter falls back, the rest of THAT match stays on the Electron
+ * overlay. loadSettings() re-derives the backend from disk/packaging on every
  * createOverlayWindow(), so without this latch the fallback was overwritten
- * and the native surface came straight back. Never persisted.
+ * and the native surface came straight back. Never persisted, and cleared when
+ * the match's overlay is destroyed (see destroyOverlay) until native has
+ * fallen back in MAX_NATIVE_FALLBACKS_PER_PROCESS matches of this run.
  */
 let nativeFallbackLatched = false;
 let nativeWatchersInstalled = false;
@@ -108,10 +122,26 @@ export function getOverlayBackend(): OverlayBackend {
     return backend;
 }
 
-/** Takes effect on the next surface creation (createOverlayWindow). */
+/** Which overlay engine runs and why: shown in diagnostics, logged per match. */
+export function getOverlayBackendInfo(): {
+    backend: OverlayBackend;
+    source: OverlayBackendSource;
+    fallbacks: number;
+    latched: boolean;
+} {
+    ensureSettingsLoaded();
+    return { backend, source: backendSource, fallbacks: fallbackCount, latched: nativeFallbackLatched };
+}
+
+/**
+ * An explicit user choice: the only path that persists a backend. Takes
+ * effect on the next surface creation (createOverlayWindow).
+ */
 export function setOverlayBackend(next: OverlayBackend): OverlayBackend {
     ensureSettingsLoaded();
+    explicitBackendChoice = next;
     backend = next;
+    backendSource = 'explicit';
     saveSettings();
     return backend;
 }
@@ -565,6 +595,7 @@ function logOverlayHealth(): void {
         lastHealthLogAt = now;
         overlayLog('health', {
             backend: 'native',
+            source: backendSource,
             visible: stats.shown,
             presenterAlive: stats.alive,
             frames: stats.frames,
@@ -606,6 +637,8 @@ function logOverlayHealth(): void {
     lastHealthSignature = signature;
     lastHealthLogAt = now;
     overlayLog('health', {
+        backend: 'electron',
+        source: backendSource,
         window: win.webContents.id,
         visible,
         minimized: win.isMinimized(),
@@ -828,6 +861,7 @@ function loadSettings(): void {
             hudLayout?: unknown;
             hudSkin?: unknown;
             overlayBackend?: unknown;
+            overlayBackendExplicit?: unknown;
         };
         // One-time Mayhem defaults migration: older builds shipped Mayhem off, so
         // a stored `false` is the install default, not a choice. Stores without
@@ -883,20 +917,26 @@ function loadSettings(): void {
         hudSkin = normalizeHudSkinSettings(settings.hudSkin);
         const savedLayout = migration.settings.hudLayout;
         if (savedLayout && typeof savedLayout === 'object') hudLayout = savedLayout;
-        // Backend: saved setting wins; else the packaged build's default
-        // (extraMetadata.overlayBackend — test builds stamp 'native'); else electron.
-        if (settings.overlayBackend === 'native' || settings.overlayBackend === 'electron') {
-            backend = settings.overlayBackend;
-        } else {
-            backend = readPackagedOverlayBackend() ?? 'electron';
-        }
+        // Backend: only an explicit saved choice counts. A bare saved value is
+        // a side effect of older builds (they wrote whatever ran, including a
+        // fallback) and is ignored; see electron/overlay-backend.ts.
+        explicitBackendChoice = explicitSavedBackend(settings.overlayBackend, settings.overlayBackendExplicit);
     } catch {
         // No saved settings yet: nothing to migrate, the defaults ship Mayhem on.
         decision = decideSettingsLoad(wasSettled, null);
-        backend = readPackagedOverlayBackend() ?? 'electron';
+        explicitBackendChoice = null;
     }
-    // A fallback this process already made survives every settings reload.
-    if (nativeFallbackLatched && backend === 'native') backend = 'electron';
+    // A fallback this match already made survives every settings reload.
+    const resolved = resolveOverlayBackend({
+        platform: process.platform,
+        isPackaged: app.isPackaged,
+        packaged: readPackagedOverlayBackend(),
+        saved: explicitBackendChoice,
+        savedExplicit: explicitBackendChoice !== null,
+        latched: nativeFallbackLatched,
+    });
+    backend = resolved.backend;
+    backendSource = resolved.source;
     // Every later save carries the marker, so the legacy flip can never undo a
     // user's deliberate off switch on the next launch.
     mayhemDefaultsMigrated = true;
@@ -939,7 +979,8 @@ function writeSettingsNow(preferLeagueCfg: boolean): void {
                 hudModules,
                 hudLayout,
                 hudSkin,
-                overlayBackend: backend,
+                // Never the running backend: only an explicit choice is saved.
+                ...backendSettingsFields(explicitBackendChoice),
                 preferLeagueCfg,
                 ...(mayhemDefaultsMigrated
                     ? { mayhemDefaultsMigrated: true, [FRAMES_DEFAULT_MIGRATION_KEY]: true }
@@ -1090,10 +1131,11 @@ function discardStaleNativeSurface(handle: NativeSurfaceHandle): void {
 
 function handleNativeFallback(reason: string): void {
     if (backend !== 'native') return;
-    overlayLog('backend-fallback', { reason });
     nativeFallbackLatched = true;
     backend = 'electron';
+    backendSource = 'fallback';
     fallbackCount += 1;
+    overlayLog('backend-fallback', { reason, fallbacks: fallbackCount });
     if (nativeSurface) {
         destroyNativeSurface(nativeSurface);
         nativeSurface = null;
@@ -1122,7 +1164,7 @@ function createNativeOverlayWindow(display: Electron.Display): BrowserWindow {
     });
     osrWin = win;
     pageHasContent = false;
-    overlayLog('created', { kind: 'main', backend: 'native' });
+    overlayLog('created', { kind: 'main', backend: 'native', source: backendSource, fallbacks: fallbackCount });
     // webContents is torn down with the window; capture its id before the
     // closed callback can read it after teardown.
     const wcId = win.webContents.id;
@@ -1228,7 +1270,15 @@ export function createOverlayWindow(): BrowserWindow {
     });
 
     pageHasContent = false;
-    overlayLog('created', { kind: 'main' });
+    // Locked + Windows + 'electron' means a fallback or an explicit choice:
+    // the line says which, so a vanished overlay can be tied to its engine.
+    overlayLog('created', {
+        kind: 'main',
+        backend: 'electron',
+        source: backendSource,
+        fallbacks: fallbackCount,
+        locked: clickThrough && !alignMode,
+    });
     installElectronDisplayWatch();
     // Every show/hide path (unlock, align, showOverlay, OS) must refresh the
     // paint budget: a window hidden once stayed throttled when shown by a path
@@ -1392,6 +1442,12 @@ export function hideOverlay(): void {
 
 export function destroyOverlay(): void {
     overlayLog('destroy', { windows: overlayWindows().length, backend: isNativeLocked() ? 'native' : 'electron' });
+    // A fallback belongs to the match it happened in: the next match tries the
+    // native presenter again, unless it already failed repeatedly this run.
+    if (nativeFallbackLatched && shouldClearFallbackLatch(fallbackCount)) {
+        nativeFallbackLatched = false;
+        overlayLog('backend-fallback-cleared', { fallbacks: fallbackCount });
+    }
     if (persistTimer) {
         clearTimeout(persistTimer);
         persistTimer = null;

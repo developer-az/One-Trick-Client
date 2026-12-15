@@ -200,6 +200,8 @@ declare global {
         totalCpu: number;
         totalMemoryMb: number;
         overlayWindows: number;
+        /** Which engine presents the in-game overlay, and why (explicit / packaged / default / fallback / platform). */
+        overlayBackend?: { backend: 'native' | 'electron'; source: string; fallbacks: number; latched: boolean };
         overlayVisible: boolean;
         gpuAcceleration: boolean;
         gpuActive: boolean;

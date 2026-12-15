@@ -280,8 +280,14 @@ class NativeSurface implements NativeSurfaceHandle {
     private send(type: number, payload: Buffer): boolean {
         if (!this.socket || this.socket.destroyed) return false;
         const message = encodeMessage(type, payload);
+        // Back-pressure is counted per presenter instance: bytes queued on a
+        // pipe that died must never hold back the frames of its replacement
+        // (a stuck count would make forwardPaint skip every paint, leaving a
+        // fresh presenter with a blank surface for the rest of the match).
+        const token = this.instance;
         this.queuedBytes += message.length;
         const flushed = this.socket.write(message, () => {
+            if (token !== this.instance) return;
             this.queuedBytes = Math.max(0, this.queuedBytes - message.length);
         });
         void flushed;
@@ -401,6 +407,7 @@ class NativeSurface implements NativeSurfaceHandle {
         this.instance += 1;
         const token = this.instance;
         this.supervisor.noteStarting(Date.now());
+        this.queuedBytes = 0;
         this.parser = createPresenterMessageParser((type, payload) => this.onReply(type, payload));
         const exe = nativePresenterPath();
         let child: ChildProcess;
