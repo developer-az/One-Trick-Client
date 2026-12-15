@@ -257,7 +257,7 @@ function logMayhemFrame(detail: {
   slotPixels: string;
   /** Pixel gate verdict (`true/false/?`), the post-selection "cards gone" signal. */
   cardsVisible: string;
-  /** Cursor in the captured band (`x,y`) at this frame, when reported. */
+  /** Cursor in full-frame fractions (`x,y`) at this frame, when reported. */
   cursor: string;
 }): void {
   overlayLog('mayhem-frame', {
@@ -620,6 +620,12 @@ export async function detectMayhemOffers(
         // "cards gone" frame takes: without these the pick was never counted.
         cardsVisible: parsed.cardsVisible,
         cursor: baseFields.cursor,
+        columns:
+          decision === 'accept' &&
+          evidence.columns.length === acceptedIds.length &&
+          evidence.ids.join(',') === acceptedIds.join(',')
+            ? evidence.columns.slice()
+            : undefined,
       },
       owner,
       decision

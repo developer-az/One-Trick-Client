@@ -197,8 +197,15 @@ function Test-BlackFrame {
 # shortcut: fixed normalized slots match our centred offer band, not every HUD scale; upgrade to box-driven sampling if real captures drift.
 $CARD_BODY_MIN = 8
 $CARD_RIM_MIN = 7
-# Both card layouts are 0.17 apart, so half that lands in the inter-card gap.
+# Half the pitch of the first, unmeasured band-relative layouts (0.17 apart).
+# The measured slots below pass their own half-pitch instead.
 $CARD_GAP_OFFSET = 0.085
+# Mirror of src/logic/mayhem/cardLayout.ts CARD_PITCH_H: real 26.23 cards sit
+# 0.343 screen HEIGHTS apart (titles at x 0.307 / 0.5 / 0.693 of a 16:9 frame).
+$CARD_PITCH_H = 0.343
+# The first slots are the band-relative centres the coarse CARDS_VISIBLE flag
+# has always used; the flag keeps reading only these, so it does not change.
+$LEGACY_SLOT_COUNT = 7
 
 # Dark indigo card art (real-match capture, 26.23: body 9,18,38 / 8,15,41). It
 # is NOT teal (blue is too strong) and NOT neutral (red is far below 25), so it
@@ -246,7 +253,7 @@ function Test-CardMean {
 }
 
 function Get-CardSlotEvidence {
-  param([System.Drawing.Bitmap]$Bitmap, [double]$CenterX)
+  param([System.Drawing.Bitmap]$Bitmap, [double]$CenterX, [double]$GapOffset = $CARD_GAP_OFFSET)
   $w = $Bitmap.Width
   $h = $Bitmap.Height
   $cx = [int][Math]::Round($CenterX * $w)
@@ -313,7 +320,7 @@ function Get-CardSlotEvidence {
   # neighbouring card on a tight row (the shipped teal fixtures pin this).
   $gapR = 0; $gapG = 0; $gapB = 0; $gapSamples = 0
   foreach ($side in @(-1, 1)) {
-    $gx = [int][Math]::Round($cx + $side * $CARD_GAP_OFFSET * $w)
+    $gx = [int][Math]::Round($cx + $side * $GapOffset * $w)
     if ($gx -lt 0 -or $gx -ge $w) { continue }
     foreach ($dy in @(-0.02, 0.0, 0.02)) {
       $y = [int][Math]::Round($bodyY + $dy * $h)
@@ -392,12 +399,34 @@ function Get-CardSlotEvidence {
 }
 
 function Get-CardSlotEvidenceSet {
-  param([System.Drawing.Bitmap]$Bitmap)
+  # $Frame is the band this bitmap covers, as fractions of the game frame
+  # (left, top, width, height); a whole-screen image is the identity.
+  param([System.Drawing.Bitmap]$Bitmap, [double[]]$Frame = @(0.0, 0.0, 1.0, 1.0))
   $slots = @()
-  # Both layouts: three centred cards and the four-card headliner deal. The
-  # pipeline keeps whichever slots line up with the boxes OCR actually found.
+  # Legacy band-relative centres (three cards and the compressed four-card
+  # guess). In a live capture they sit at screen 0.357 / 0.643, inside the real
+  # cards, with gap probes that land in the same card: kept for CARDS_VISIBLE.
   foreach ($fx in @(0.33, 0.50, 0.67, 0.245, 0.415, 0.585, 0.755)) {
     $slots += Get-CardSlotEvidence -Bitmap $Bitmap -CenterX $fx
+  }
+  # The measured layout: three cards, and four at the same size and pitch
+  # (Maestro). The pitch is fixed in screen heights, so its share of the width
+  # follows this frame's aspect ratio. Each centre is converted from the full
+  # frame into the band, and its gap probes sit at half the pitch: the middle
+  # of the real space between two cards.
+  $fw = [double]$Bitmap.Width / [Math]::Max(0.000001, $Frame[2])
+  $fh = [double]$Bitmap.Height / [Math]::Max(0.000001, $Frame[3])
+  if ($fw -gt 0 -and $fh -gt 0) {
+    $pitch = $CARD_PITCH_H * $fh / $fw
+    $gapBand = ($pitch / 2) / [Math]::Max(0.000001, $Frame[2])
+    foreach ($count in @(3, 4)) {
+      for ($i = 0; $i -lt $count; $i++) {
+        $full = 0.5 + ($i - ($count - 1) / 2) * $pitch
+        $band = ($full - $Frame[0]) / [Math]::Max(0.000001, $Frame[2])
+        if ($band -le 0 -or $band -ge 1) { continue }
+        $slots += Get-CardSlotEvidence -Bitmap $Bitmap -CenterX $band -GapOffset $gapBand
+      }
+    }
   }
   return $slots
 }
@@ -555,7 +584,8 @@ function Get-OfferGeometry {
 # Cursor position normalized to the captured offer band. The augment selection
 # screen is closed by left-clicking one of the cards, so the cursor at the
 # first frame without cards names the card that was taken. Reported in the same
-# 0..1 space as the card columns (the OCR bitmap), never in screen pixels.
+# 0..1 space as the OCR boxes and card slots (the bitmap), never in screen
+# pixels; the parser maps all three into the full frame with the lines' frame.
 # verify_mayhem_pick_selection.ts pins the marker and the card mapping.
 function Get-CursorInBand {
   param(
@@ -723,8 +753,8 @@ if (-not $blackFrame -and -not $isFallback) {
     Add-Type -AssemblyName System.Drawing
     $sampleBmp = [System.Drawing.Bitmap]::FromFile($ImagePath)
     try {
-      $cardSlots = @(Get-CardSlotEvidenceSet -Bitmap $sampleBmp)
-      $hits = @($cardSlots | Where-Object { $_.body -ge $CARD_BODY_MIN -or $_.rim -ge $CARD_RIM_MIN })
+      $cardSlots = @(Get-CardSlotEvidenceSet -Bitmap $sampleBmp -Frame $ocrFrame)
+      $hits = @($cardSlots | Select-Object -First $LEGACY_SLOT_COUNT | Where-Object { $_.body -ge $CARD_BODY_MIN -or $_.rim -ge $CARD_RIM_MIN })
       if ($hits.Count -ge 2) { $cardsVisible = 1 }
     } finally {
       $sampleBmp.Dispose()

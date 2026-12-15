@@ -122,8 +122,14 @@ export interface MayhemMonitorRead {
    * and hand-built reads, which keep the old behaviour.
    */
   cardsVisible?: boolean;
-  /** Cursor normalized to the captured offer band; names the clicked card. */
+  /** Cursor in full game-frame fractions; names the clicked card. */
   cursor?: { x: number; y: number };
+  /**
+   * Full-frame x of each card this frame displayed, aligned with `ids`. Only
+   * set when the accepted ids are exactly the cards read (a 3-of-4 read that
+   * kept the fourth card has no column for it).
+   */
+  columns?: number[];
 }
 
 /** A read before the trust gate is attached: everything except `owner`. */

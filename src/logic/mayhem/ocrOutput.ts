@@ -11,7 +11,11 @@ export interface MayhemOcrTarget {
 }
 
 export interface MayhemCardSlot {
-  /** Slot center x, normalized to the captured bitmap (0..1). */
+  /**
+   * Slot center x. The script reports it in the captured bitmap (the offer
+   * band); the parser maps it into full-frame fractions like the OCR boxes, so
+   * the pipeline compares it with the card rows in one space.
+   */
   x: number;
   /** Body-like samples in this slot's card-sized body patch. */
   body: number;
@@ -66,10 +70,11 @@ export interface MayhemOcrOutput {
    */
   cardSlots?: MayhemCardSlot[];
   /**
-   * Cursor position normalized to the captured offer band, when the capture
-   * script reported one. The card columns use the same space, so the caller can
-   * name the card a left-click selected. Absent for file OCR and fallback
-   * captures (neither can prove which window was on top).
+   * Cursor position in full game-frame fractions, when the capture script
+   * reported one (it measures in the offer band; the parser maps it like the
+   * boxes). The card columns use the same space, so the caller can name the
+   * card a left-click selected. Absent for file OCR and fallback captures
+   * (neither can prove which window was on top).
    */
   cursor?: { x: number; y: number };
 }
@@ -149,6 +154,7 @@ const CURSOR_JSON_PREFIX = '__OT_CURSOR__';
 type Frame = readonly [number, number, number, number];
 const IDENTITY_FRAME: Frame = [0, 0, 1, 1];
 const unit = (v: number): number => Math.max(0, Math.min(1, v));
+const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 
 function parseFrame(value: unknown): Frame | null {
   if (!Array.isArray(value) || value.length !== 4) return null;
@@ -262,6 +268,8 @@ export function parseMayhemOcrOutput(raw: string): MayhemOcrOutput {
   let noTarget = false;
   let fallback = false;
   let emptyFrame = false;
+  /** The band the bitmap covers; slots and the cursor share it with the boxes. */
+  let frame: Frame = IDENTITY_FRAME;
   const visibilityMarkers: string[] = [];
   const slotPayloads: string[] = [];
   const cursorPayloads: string[] = [];
@@ -270,7 +278,10 @@ export function parseMayhemOcrOutput(raw: string): MayhemOcrOutput {
     const trimmed = line.trim();
     if (trimmed.startsWith(LINES_JSON_PREFIX)) {
       const parsedLines = linesFromJson(trimmed.slice(LINES_JSON_PREFIX.length).trim());
-      if (parsedLines) lines = parsedLines.lines;
+      if (parsedLines) {
+        lines = parsedLines.lines;
+        frame = parsedLines.frame;
+      }
       continue;
     }
     if (trimmed.startsWith(CARD_SLOTS_JSON_PREFIX)) {
@@ -316,10 +327,21 @@ export function parseMayhemOcrOutput(raw: string): MayhemOcrOutput {
   // Slot markers arrive in the same untrusted stream as OCR text. A duplicate
   // (including a marker-shaped OCR line) cannot be told apart from the real
   // payload, so any second marker voids the evidence rather than overriding it.
-  const cardSlots = slotPayloads.length === 1 ? cardSlotsFromJson(slotPayloads[0]) : undefined;
+  // Slots and the cursor are measured in the captured bitmap; a live capture is
+  // the offer band, so they are mapped into the full frame exactly like the
+  // boxes. Compared unmapped, a band x of 0.33 (screen 0.357) was matched
+  // against card titles at screen 0.307, and a click on the left half of the
+  // left card fell outside every column.
+  const cardSlots =
+    slotPayloads.length === 1
+      ? cardSlotsFromJson(slotPayloads[0]).map((slot) => ({ ...slot, x: round4(unit(frame[0] + slot.x * frame[2])) }))
+      : undefined;
   // Same untrusted stream: more than one cursor marker is ambiguous, so no
   // position is reported rather than letting the last line win.
-  const cursor = cursorPayloads.length === 1 ? cursorFromJson(cursorPayloads[0]) ?? undefined : undefined;
+  const bandCursor = cursorPayloads.length === 1 ? cursorFromJson(cursorPayloads[0]) : null;
+  const cursor = bandCursor
+    ? { x: round4(unit(frame[0] + bandCursor.x * frame[2])), y: round4(unit(frame[1] + bandCursor.y * frame[3])) }
+    : undefined;
 
   return {
     text: kept.join('\n'), lines, target, blackFrame, language, noTarget, fallback,
