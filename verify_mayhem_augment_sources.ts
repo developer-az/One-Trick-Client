@@ -3,7 +3,7 @@
  * 1.8.0-beta.4 lacked 19 augments from Riot's main Mayhem pool and 52 from the second.
  */
 import bundle from './src/data/mayhem/bundle.json';
-import { addRiotAugments, slimMayhemFromApi, withShippedAugments } from './src/logic/mayhem/remote';
+import { addRiotAugments, KNOWN_MISSING_AUGMENTS, slimMayhemFromApi, withShippedAugments } from './src/logic/mayhem/remote';
 import { fuzzyNameScore } from './src/logic/mayhem/match';
 import type { MayhemBundle } from './src/logic/mayhem/types';
 
@@ -37,7 +37,9 @@ const names = full.augments.map((a) => a.name).join(' | ');
 ok(names.includes('Flashy'), `the main Mayhem pool is added (${names})`);
 ok(names.includes('Jade Thing'), 'the second Mayhem pool is added');
 ok(!names.includes('Arena Only'), 'Arena-only augments are not');
-ok(full.augments.length === 4, 'nothing is added twice, and a quest with and without its prefix is one augment');
+const sourced = full.augments.filter((a) => !KNOWN_MISSING_AUGMENTS.some((k) => k.id === a.id));
+ok(sourced.length === 4, 'nothing is added twice, and a quest with and without its prefix is one augment');
+ok(full.augments.length === 4 + KNOWN_MISSING_AUGMENTS.length, 'augments both sources miss are added once (Surge Field)');
 ok(!full.augments.some((a) => !a.name.trim() || a.name.includes('?')), "Riot's untitled rows are skipped");
 const flashy = full.augments.find((a) => a.name === 'Flashy');
 ok(flashy?.rarity === 'gold' && flashy.pickRate === 0 && flashy.pickRateRank === 999, 'an added augment has its rarity and no invented pick rate');
@@ -45,7 +47,7 @@ ok(full.augments.find((a) => a.id === 'goliath')?.pickRateRank === 3, 'stats sta
 ok(full.combos.length === 1, 'combos that use an added augment are kept');
 for (const bad of [null, {}, 'x', [{ modeName: 'KIWI' }]]) ok(addRiotAugments(full, bad, riot).augments.length === full.augments.length, `a reshaped Riot list adds nothing (${JSON.stringify(bad)})`);
 const old = { ...full, augments: full.augments.slice(0, 1) };
-ok(withShippedAugments(old, full).augments.length === 4, 'an older cache is completed from the shipped list');
+ok(withShippedAugments(old, full).augments.length === full.augments.length, 'an older cache is completed from the shipped list');
 ok(withShippedAugments(full, null) === full, 'no shipped file: the cache is used as it is');
 
 const real = (bundle as MayhemBundle).augments;

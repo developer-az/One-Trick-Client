@@ -12,7 +12,9 @@
 
 import { CHAMPION_POSITIONS } from '../championPositions';
 import { isLiveMayhemAugment } from './bundleSanitize';
+import { ASPECT_16_10, ASPECT_16_9, mayhemCardCenters } from './cardLayout';
 import { fuzzyNameScore, normalizeName, unknownMayhemAugmentId } from './match';
+import { MAYHEM_MAX_OFFERS, MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 import type { MayhemCardSlot } from './ocrOutput';
 import type { MayhemAugment, MayhemRarity } from './types';
 
@@ -49,6 +51,12 @@ export interface MayhemFrameEvidence {
   cardCount: number;
   /** Short codes explaining the decision, for the capture log. */
   reasons: string[];
+  /**
+   * Full-frame x of each displayed card, aligned with `ids` (same length), on
+   * an accepted frame; empty otherwise. Click attribution uses the cards the
+   * frame actually showed instead of assuming a layout.
+   */
+  columns: number[];
 }
 
 export interface MayhemFrameInput {
@@ -63,10 +71,20 @@ export interface MayhemFrameInput {
   cardSlots?: MayhemCardSlot[];
 }
 
-const THREE_COLUMNS = [0.33, 0.5, 0.67];
-/** Cards scale with screen height, so a 16:10 screen deals them further apart. */
-const THREE_COLUMNS_16_10 = [0.286, 0.5, 0.714];
-const FOUR_COLUMNS = [0.245, 0.415, 0.585, 0.755];
+/**
+ * Column layouts a roll may use, in full-frame fractions (cardLayout.ts). Cards
+ * scale with screen height, so 16:10 deals them further apart than 16:9.
+ */
+const CARD_LAYOUTS: ReadonlyArray<readonly number[]> = [
+  mayhemCardCenters(3, ASPECT_16_9),
+  mayhemCardCenters(3, ASPECT_16_10),
+  mayhemCardCenters(4, ASPECT_16_9),
+  mayhemCardCenters(4, ASPECT_16_10),
+  // Before the layout was measured: the three-card guess, and the compressed
+  // four-card guess that stays as the second Maestro hypothesis.
+  [0.33, 0.5, 0.67],
+  [0.245, 0.415, 0.585, 0.755],
+];
 const COLUMN_TOLERANCE = 0.03;
 const CARD_BODY_MIN = 8;
 const CARD_RIM_MIN = 7;
@@ -85,7 +103,7 @@ const LONE_CARD_Y_DRIFT = 0.02;
 const LONE_CARD_TIMEOUT_MS = 10_000;
 const LONE_CARD_IGNORE_MS = 60_000;
 /** Maestro headliner deals a fourth card; accept up to four on a full row. */
-const MAX_CARDS = 4;
+const MAX_CARDS = MAYHEM_MAX_OFFERS;
 
 /** Shop chrome that proves an all-unknown row is an offer, not a scoreboard. */
 const SHOP_EVIDENCE = /\b(silver|gold|prismatic|reroll|augment|choose\s+an\s+augment|select\s+an\s+augment)\b/i;
@@ -119,6 +137,29 @@ function areAllChampionNames(rows: GeometryRow[]): boolean {
         const name = normalizeName(row.text);
         return CHAMPION_NAMES.has(name) || CHAMPION_NAMES.has(name.replace(/ /g, ''));
     });
+}
+
+/**
+ * An unmatched row that can never be an augment title: a price or stat line
+ * (the item shop: "2900", "105 Ability Power 40 Magic Resist") or a skin name
+ * (the loading screen: "Infernal Vel'Koz", "Victorious Draven"). Real logs
+ * (1.8.0-beta.5) showed both opening the augment panel as an all-unknown roll,
+ * because the shop always prints "Gold" (shop evidence) and loading portraits
+ * are framed like cards (card pixels). No augment title carries a two-digit
+ * number ("Flash 2" is the only digit in the bundle) or names a champion.
+ */
+export function isJunkPlaceholderTitle(text: string): boolean {
+    if (/\d{2,}/.test(text)) return true;
+    const words = normalizeName(text).split(' ').filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+        if (words[i].length >= 3 && CHAMPION_NAMES.has(words[i])) return true;
+        if (i + 1 < words.length && CHAMPION_NAMES.has(words[i] + words[i + 1])) return true;
+    }
+    return false;
+}
+
+function hasJunkPlaceholder(rows: GeometryRow[]): boolean {
+    return rows.some((row) => isJunkPlaceholderTitle(row.text));
 }
 
 interface GeometryRow {
@@ -208,11 +249,10 @@ function cardGeometry(lines: MayhemFrameLine[]): GeometryRow[] {
   const nameRows = fuseAlignedRows(collapseOverlaps(lines)).filter(
     (row) => row.text.length >= MIN_ROW_LENGTH && row.centerY >= NAME_ROW_MIN_Y && row.centerY <= NAME_ROW_MAX_Y
   );
-  const layouts: Array<{ columns: readonly number[]; rows: GeometryRow[] }> = [
-    { columns: THREE_COLUMNS, rows: [] },
-    { columns: THREE_COLUMNS_16_10, rows: [] },
-    { columns: FOUR_COLUMNS, rows: [] },
-  ];
+  const layouts: Array<{ columns: readonly number[]; rows: GeometryRow[] }> = CARD_LAYOUTS.map((columns) => ({
+    columns,
+    rows: [],
+  }));
   for (const row of nameRows) {
     for (const layout of layouts) {
       const distance = Math.min(...layout.columns.map((x) => Math.abs(x - row.centerX)));
@@ -240,11 +280,10 @@ function cardGeometry(lines: MayhemFrameLine[]): GeometryRow[] {
  */
 function hasAlignedCardPixels(rows: GeometryRow[], slots: MayhemCardSlot[] | undefined): boolean {
   if (!slots || slots.length === 0) return false;
-  return slots.filter((slot) =>
-    (slot.body >= CARD_BODY_MIN || slot.rim >= CARD_RIM_MIN) &&
-    slot.gap === 0 &&
-    rows.some((row) => Math.abs(row.centerX - slot.x) <= COLUMN_TOLERANCE)
-  ).length >= 2;
+  const proven = slots.filter((slot) => (slot.body >= CARD_BODY_MIN || slot.rim >= CARD_RIM_MIN) && slot.gap === 0);
+  // Count CARDS, not samples: the sampler probes several layouts, so two of
+  // its slots can land on one card, and one card is never two cards.
+  return rows.filter((row) => proven.some((slot) => Math.abs(row.centerX - slot.x) <= COLUMN_TOLERANCE)).length >= 2;
 }
 
 interface MatchCandidate {
@@ -309,22 +348,22 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   const cardCount = rows.length;
   // Authoritative acceptance is a full roll, never a stray/settled lone card:
   // three zones, or all four when the frame carries a four-card row.
-  const requiredCards = cardCount >= 4 ? 4 : 3;
+  const requiredCards = cardCount >= MAYHEM_MAX_OFFERS ? MAYHEM_MAX_OFFERS : MAYHEM_MIN_FULL_ROLL;
 
-  if (cardCount < 3) {
+  if (cardCount < MAYHEM_MIN_FULL_ROLL) {
     // No roll-shaped frame: never accept, pick or evict from it. A single card
     // is the only case with a confirmation state of its own.
     if (cardCount !== 1) {
       state.pending = null;
       return {
-        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
         reasons: cardCount === 0 ? ['no-card-geometry'] : ['too-few-cards'],
       };
     }
     if (now < state.ignoreLoneUntil) {
       state.pending = null;
       return {
-        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
         reasons: ['lone-card-ignored'],
       };
     }
@@ -332,7 +371,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     if (!hit) {
       state.pending = null;
       return {
-        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+        ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
         reasons: ['lone-card-unmatched'],
       };
     }
@@ -343,7 +382,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
       // Two reads of one positioned title never carry a full roll: preview only.
       state.pending = null;
       return {
-        ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount,
+        ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount, columns: [],
         reasons: ['lone-card-confirmed'],
       };
     }
@@ -352,7 +391,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     }
     state.pending = { id, centerY, firstSeenAt: now };
     return {
-      ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount,
+      ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount, columns: [],
       reasons: ['lone-card-pending'],
     };
   }
@@ -361,14 +400,18 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   const knownIds: string[] = [];
   /** Left-to-right display order: a known id, or null for an unmatched card. */
   const rowHits: Array<string | null> = [];
+  /** Full-frame x of each entry of `rowHits`. */
+  const rowColumns: number[] = [];
   const unmatchedRows: GeometryRow[] = [];
   for (const row of rows.slice(0, MAX_CARDS)) {
     const hit = matchTitle(row, augments);
     if (hit && !knownIds.includes(hit.aug.id)) {
       knownIds.push(hit.aug.id);
       rowHits.push(hit.aug.id);
+      rowColumns.push(row.centerX);
     } else if (!hit) {
       rowHits.push(null);
+      rowColumns.push(row.centerX);
       unmatchedRows.push(row);
     }
   }
@@ -376,6 +419,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     return {
       ids: knownIds, knownIds, placeholderIds: [], decision: 'accept', cardCount,
       reasons: ['cards-matched'],
+      columns: rowColumns.filter((_, index) => rowHits[index] !== null),
     };
   }
   // A full card row with all but one title known is a roll: one card is newer
@@ -388,14 +432,15 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     knownIds.length >= 2 &&
     knownIds.length === requiredCards - 1 &&
     unmatchedRows.length === 1 &&
-    !areAllChampionNames(unmatchedRows)
+    !areAllChampionNames(unmatchedRows) &&
+    !hasJunkPlaceholder(unmatchedRows)
   ) {
     const placeholderIds = unmatchedRows.map((row) => unknownMayhemAugmentId(row.text));
     let placeholderIndex = 0;
     const ids = rowHits.map((id) => id ?? placeholderIds[placeholderIndex++]);
     return {
       ids, knownIds, placeholderIds, decision: 'accept', cardCount,
-      reasons: ['cards-matched-one-unknown'],
+      reasons: ['cards-matched-one-unknown'], columns: rowColumns,
     };
   }
   // Patch day: two of three titles newer than the bundle. Text alone cannot
@@ -406,6 +451,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     knownIds.length >= 1 &&
     knownIds.length + unmatchedRows.length === requiredCards &&
     !areAllChampionNames(unmatchedRows) &&
+    !hasJunkPlaceholder(unmatchedRows) &&
     input.cardsVisible === true &&
     hasAlignedCardPixels(rows, input.cardSlots)
   ) {
@@ -414,14 +460,14 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
     const ids = rowHits.map((id) => id ?? placeholderIds[placeholderIndex++]);
     return {
       ids, knownIds, placeholderIds, decision: 'accept', cardCount,
-      reasons: ['cards-matched-unknown-pixels'],
+      reasons: ['cards-matched-unknown-pixels'], columns: rowColumns,
     };
   }
   // A partial read beside known cards is an unanchored title, not a roll:
   // emitting it is what let scoreboard chrome become a phantom pick.
   if (knownIds.length > 0) {
     return {
-      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
       reasons: ['partial-known-row'],
     };
   }
@@ -430,24 +476,34 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   // not a placeholder roll — this is the secondary check, never the primary gate.
   if (areAllChampionNames(rows)) {
     return {
-      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
       reasons: ['all-champion-names'],
+    };
+  }
+  // Shop prices / item stats / loading-screen skin names: never a roll, whatever
+  // shop chrome or card-like pixels surround them.
+  if (hasJunkPlaceholder(rows.slice(0, MAX_CARDS))) {
+    return {
+      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
+      reasons: ['all-unknown-junk-title'],
     };
   }
   // Only a known Mayhem match may show unknown rows as display-only placeholders.
   if (mode === 'classic') {
     return {
-      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+      ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
       reasons: ['all-unknown-classic'],
     };
   }
-  const placeholderIds = rows
-    .map((row) => unknownMayhemAugmentId(row.text))
-    .filter((id, index, all) => all.indexOf(id) === index)
+  const placeholderRows = rows
+    .map((row) => ({ id: unknownMayhemAugmentId(row.text), x: row.centerX }))
+    .filter((entry, index, all) => all.findIndex((other) => other.id === entry.id) === index)
     .slice(0, MAX_CARDS);
+  const placeholderIds = placeholderRows.map((entry) => entry.id);
+  const placeholderColumns = placeholderRows.map((entry) => entry.x);
   if (placeholderIds.length < requiredCards) {
     return {
-      ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount,
+      ids: [], knownIds: [], placeholderIds: [], decision: 'preview', cardCount, columns: [],
       reasons: ['all-unknown-incomplete'],
     };
   }
@@ -455,7 +511,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   if (hasShopEvidence(input.lines)) {
     return {
       ids: placeholderIds, knownIds: [], placeholderIds, decision: 'accept', cardCount,
-      reasons: ['all-unknown-roll'],
+      reasons: ['all-unknown-roll'], columns: placeholderColumns,
     };
   }
   // A header we cannot read is no longer the only confirmation: bounded, card-
@@ -467,7 +523,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   if (input.cardsVisible === true && hasAlignedCardPixels(rows, input.cardSlots)) {
     return {
       ids: placeholderIds, knownIds: [], placeholderIds, decision: 'accept', cardCount,
-      reasons: ['all-unknown-card-pixels'],
+      reasons: ['all-unknown-card-pixels'], columns: placeholderColumns,
     };
   }
   // Without shop evidence or a pixel gate an all-unknown row looks like a
@@ -476,7 +532,7 @@ export function classifyMayhemFrame(input: MayhemFrameInput): MayhemFrameEvidenc
   // unverified panel is the honest signal until a shop header, a pixel read or
   // PageDown can confirm the roll.
   return {
-    ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount,
+    ids: [], knownIds: [], placeholderIds: [], decision: 'unverified', cardCount, columns: [],
     reasons: ['all-unknown-no-shop-evidence'],
   };
 }

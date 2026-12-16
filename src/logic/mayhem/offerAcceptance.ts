@@ -19,6 +19,7 @@
  */
 
 import { MAYHEM_HIGH_CONFIDENCE_SCORE, isUnknownMayhemAugmentId } from './match';
+import { MAYHEM_MAX_OFFERS } from './offerLimits';
 import { stabilizeMayhemOffers, type MayhemOfferStabilityState } from './offerStability';
 
 export interface MayhemOfferAcceptance {
@@ -58,7 +59,7 @@ export interface MayhemOfferAcceptanceInput {
 }
 
 export function acceptMayhemOfferFrame(input: MayhemOfferAcceptanceInput): MayhemOfferAcceptance {
-  const matched = input.matched.filter(Boolean).slice(0, 3);
+  const matched = input.matched.filter(Boolean).slice(0, MAYHEM_MAX_OFFERS);
   // Display and trust are not the same set: a placeholder row may be drawn and
   // ranked, but only a bundle-matched id can latch Mayhem or count a pick.
   const placeholderIds = matched.filter((id) => isUnknownMayhemAugmentId(id));

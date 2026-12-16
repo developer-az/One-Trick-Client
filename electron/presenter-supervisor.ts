@@ -149,3 +149,32 @@ export class PresenterSupervisor {
         }
     }
 }
+
+/**
+ * Liveness verdict for the presenter PING/PONG, kept pure so the timing rules
+ * are testable without a pipe.
+ *
+ * Node runs due timers before it reads sockets. After the main thread was
+ * blocked (a sync disk read, a GC pause, a busy tick), the ping interval fires
+ * late and runs *before* the PONG that arrived during the block is parsed.
+ * Judging the presenter at that moment blamed it for our own stall, killed a
+ * healthy presenter and dropped the overlay for the respawn backoff. So a late
+ * tick never times the presenter out: it restarts the wait instead.
+ */
+export type PingVerdict = 'ok' | 'loop-stalled' | 'timeout';
+
+export function presenterPingVerdict(input: {
+    now: number;
+    /** When the previous ping tick ran (0 before the first). */
+    lastTickAt: number;
+    /** When the oldest PING still without a PONG was sent, or null. */
+    outstandingSince: number | null;
+    pingEveryMs: number;
+    timeoutMs: number;
+}): PingVerdict {
+    const tickGap = input.lastTickAt > 0 ? input.now - input.lastTickAt : input.pingEveryMs;
+    // Our own loop was blocked for more than a whole extra interval.
+    if (tickGap > input.pingEveryMs * 2) return 'loop-stalled';
+    if (input.outstandingSince === null) return 'ok';
+    return input.now - input.outstandingSince > input.timeoutMs ? 'timeout' : 'ok';
+}

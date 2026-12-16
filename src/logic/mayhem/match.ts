@@ -1,3 +1,4 @@
+import { MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 import type { MayhemAugment } from './types';
 
 /** Max Levenshtein distance (relative to name length) that still counts as a match. */
@@ -265,7 +266,8 @@ function augmentHitsOnLine(line: string, augments: MayhemAugment[]): string[] {
 function augmentIdsFromCorpus(
   corpus: string,
   augments: MayhemAugment[],
-  exclude: Set<string>
+  exclude: Set<string>,
+  maxOffers: number
 ): string[] {
   const hits: Array<{ id: string; pos: number; len: number }> = [];
   for (const aug of augments) {
@@ -281,7 +283,7 @@ function augmentIdsFromCorpus(
   for (const h of hits) {
     if (out.includes(h.id)) continue;
     out.push(h.id);
-    if (out.length >= 3) break;
+    if (out.length >= maxOffers) break;
   }
   return out;
 }
@@ -316,7 +318,9 @@ function splitMayhemOfferIds(ids: string[]): MayhemOcrMatch {
 }
 
 /**
- * Match OCR lines to augment ids (up to 3 distinct offers).
+ * Match OCR lines to augment ids (up to `maxOffers` distinct offers).
+ * Free text carries no card layout, so the default stays the classic three; a
+ * caller that knows the roll is a four-card deal passes MAYHEM_MAX_OFFERS.
  * Each offer should come from its own OCR line when possible — avoids phantom picks from UI words like "Quest".
  *
  * Placeholders are appended after the bundle matches, so the display roll keeps
@@ -332,7 +336,8 @@ function splitMayhemOfferIds(ids: string[]): MayhemOcrMatch {
 export function matchAugmentOffersFromOcr(
   ocrText: string,
   augments: MayhemAugment[],
-  mayhemMatch = false
+  mayhemMatch = false,
+  maxOffers: number = MAYHEM_MIN_FULL_ROLL
 ): MayhemOcrMatch {
   const lines = ocrText
     .split(/\r?\n/)
@@ -350,7 +355,7 @@ export function matchAugmentOffersFromOcr(
       usedLines.add(index);
       for (const id of onLine) {
         pushUnique(out, id);
-        if (out.length >= 3) return done();
+        if (out.length >= maxOffers) return done();
       }
       continue;
     }
@@ -358,16 +363,16 @@ export function matchAugmentOffersFromOcr(
     if (hit) {
       usedLines.add(index);
       pushUnique(out, hit.id);
-      if (out.length >= 3) return done();
+      if (out.length >= maxOffers) return done();
     }
   }
 
-  if (out.length >= 3) return done();
+  if (out.length >= maxOffers) return done();
 
   const corpus = normalizeName(ocrText.replace(/\r?\n/g, ' '));
-  for (const id of augmentIdsFromCorpus(corpus, augments, new Set(out))) {
+  for (const id of augmentIdsFromCorpus(corpus, augments, new Set(out), maxOffers)) {
     pushUnique(out, id);
-    if (out.length >= 3) break;
+    if (out.length >= maxOffers) break;
   }
 
   // A card from a newer patch than the bundle is still on screen: keep it as a
@@ -377,7 +382,7 @@ export function matchAugmentOffersFromOcr(
   // scoreboard / kill-callout / death-screen line would become a "card".
   if (mayhemMatch || out.length > 0) {
     for (const [index, line] of lines.entries()) {
-      if (out.length >= 3) break;
+      if (out.length >= maxOffers) break;
       if (usedLines.has(index)) continue;
       if (!looksLikeUnknownAugmentTitle(line)) continue;
       pushUnique(out, unknownMayhemAugmentId(line));
@@ -391,9 +396,10 @@ export function matchAugmentOffersFromOcr(
 export function matchAugmentsFromOcr(
   ocrText: string,
   augments: MayhemAugment[],
-  mayhemMatch = false
+  mayhemMatch = false,
+  maxOffers: number = MAYHEM_MIN_FULL_ROLL
 ): string[] {
-  return matchAugmentOffersFromOcr(ocrText, augments, mayhemMatch).ids;
+  return matchAugmentOffersFromOcr(ocrText, augments, mayhemMatch, maxOffers).ids;
 }
 
 /** How many non-noise OCR lines the frame produced (auto-mode relax needs three). */

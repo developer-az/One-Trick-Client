@@ -83,7 +83,29 @@ export function slimMayhemFromApi(
   };
 
   // Before sanitizing: it drops combos that name an augment the bundle lacks.
-  return sanitizeMayhemBundle(addRiotAugments(raw, riotLists, riotAugments));
+  return sanitizeMayhemBundle(addKnownAugments(addRiotAugments(raw, riotLists, riotAugments)));
+}
+
+/**
+ * Live augments that neither open data source listed when last checked, so a
+ * card showing one would read as an unknown placeholder. Each entry names its
+ * evidence. Added only when no augment of that name exists; rank 999 keeps it
+ * readable but never recommended (no pick data).
+ */
+export const KNOWN_MISSING_AUGMENTS: ReadonlyArray<Pick<MayhemAugment, 'id' | 'slug' | 'name' | 'rarity'>> = [
+  // arammayhem.com/augments/surge-field (Prismatic, tracked since 26.12) and the
+  // 26.24 patch notes (reworked into a summoner-spell zone); absent from the
+  // stats JSON and Riot's KIWI list in the 26.23 sync (2026-11-29).
+  { id: 'surge_field', slug: 'surge-field', name: 'Surge Field', rarity: 'prismatic' },
+];
+
+export function addKnownAugments(bundle: MayhemBundle): MayhemBundle {
+  const seen = new Set(bundle.augments.map((a) => augmentKey(a.name)));
+  const ids = new Set(bundle.augments.map((a) => a.id));
+  const added = KNOWN_MISSING_AUGMENTS.filter((a) => !seen.has(augmentKey(a.name)) && !ids.has(a.id)).map(
+    (a): MayhemAugment => ({ ...a, pickRate: 0, pickRateRank: 999, tags: inferAugmentTags(a.id, a.slug, a.name) })
+  );
+  return added.length ? { ...bundle, augments: [...bundle.augments, ...added] } : bundle;
 }
 
 /** Riot's own data (CommunityDragon): which augments each mode can deal, and their names. */

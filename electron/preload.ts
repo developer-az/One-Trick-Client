@@ -108,6 +108,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getClipperStatus: () => ipcRenderer.invoke('clipper-status'),
     revealClip: (target?: string) => ipcRenderer.invoke('clip-reveal', target),
     reportOverlayContent: (hasContent: boolean) => ipcRenderer.send('overlay-slot-content', !!hasContent),
+    reportOverlayHud: (summary: string) => ipcRenderer.send('overlay-hud-report', String(summary ?? '').slice(0, 300)),
     reportOverlayHeartbeat: (beat: { frames: boolean; pageVisible: boolean }) =>
         ipcRenderer.send('overlay-heartbeat', { frames: !!beat?.frames, pageVisible: !!beat?.pageVisible }),
 });

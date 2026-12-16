@@ -35,3 +35,30 @@
   nsExec::ExecToLog 'cmd /c reg delete "HKCU\Software\Classes\otclink" /f | echo.'
   Pop $0
 !macroend
+
+; Stop a running One Trick before files are replaced or removed. Replaces
+; electron-builder's default CHECK_APP_RUNNING (allowOnlyOneInstallerInstance.nsh),
+; which shows an OK/Cancel box ("app is running, close it?") and, because One Trick's
+; main window hides to the tray on close, would then fall through to a force kill
+; anyway. This version never prompts, so an upgrade is hands-off:
+;   1. taskkill without /f posts WM_CLOSE to the main window (graceful; it hides to tray),
+;   2. a short pause,
+;   3. /f for OneTrick.exe plus its two helper processes. A force-killed app cannot run its
+;      own cleanup, and a surviving onetrick-presenter.exe / onetrick-keys.exe would keep
+;      resources\*.exe locked and make the old uninstaller fail.
+; Every call is filtered to the current user (per-user install, never touches other sessions).
+; Used by both the installer and the uninstaller (both insert CHECK_APP_RUNNING).
+!macro customCheckAppRunning
+  DetailPrint `Closing running "${PRODUCT_NAME}"...`
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /im "${APP_EXECUTABLE_FILENAME}" /fi "USERNAME eq %USERNAME%"`
+  Pop $0
+  Sleep 1500
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /fi "USERNAME eq %USERNAME%"`
+  Pop $0
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "onetrick-presenter.exe" /fi "USERNAME eq %USERNAME%"`
+  Pop $0
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "onetrick-keys.exe" /fi "USERNAME eq %USERNAME%"`
+  Pop $0
+  ; let Windows release the file handles before the old uninstaller deletes them
+  Sleep 800
+!macroend
