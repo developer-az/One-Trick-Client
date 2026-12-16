@@ -15,7 +15,7 @@ function assert(condition: unknown, message: string): void {
 const dual = dualRailLayout();
 assert(dual.name === 'Locked dual-rail', 'dual-rail name');
 assert(dual.elements.length === HUD_MODULE_IDS.length, 'all modules present');
-assert(dual.elements.find((el) => el.id === 'frames')?.visible === false, 'frames off by default');
+assert(dual.elements.find((el) => el.id === 'frames')?.visible === true, 'frames on by default');
 assert(dual.elements.find((el) => el.id === 'sums')?.x === 0.018, 'sums left rail');
 
 const compact = compactRightLayout();
@@ -41,7 +41,7 @@ assert(repaired.stickers.length === 1 && repaired.stickers[0].kind === 'mark', '
 assert(repaired.elements.find((el) => el.id === 'action'), 'missing modules filled from preset');
 
 const modules = layoutToHudModules(dual);
-assert(modules.sums && modules.action && !modules.frames, 'modules from layout');
+assert(modules.sums && modules.action && modules.frames, 'modules from layout');
 
 const withSticker = upsertSticker(dual, {
   id: 'pin-1',

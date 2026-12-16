@@ -4,12 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+      # Betas (vX.Y.Z-beta.N) are built and published by release-beta.yml.
+      - '!v*-beta.*'
 
 permissions:
   contents: write
 
 jobs:
   quality-gates:
+    if: ${{ !contains(github.ref_name, '-beta.') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -111,6 +114,9 @@ jobs:
       - name: Windows packaging metadata
         run: npm run verify:packaging
 
+      - name: Stale launcher cleanup
+        run: npm run verify:stale-launcher
+
       - name: Build TypeScript
         run: npm run electron:build
 
@@ -128,15 +134,19 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q gcc-mingw-w64-x86-64
           npm run build:keyhook
+          npm run build:presenter
 
       - name: Upload hotkey helper
         uses: actions/upload-artifact@v4
         with:
           name: onetrick-keys
-          path: native/bin/onetrick-keys.exe
+          path: |
+            native/bin/onetrick-keys.exe
+            native/bin/onetrick-presenter.exe
           if-no-files-found: error
 
   release-electron:
+    if: ${{ !contains(github.ref_name, '-beta.') }}
     needs: quality-gates
     runs-on: windows-latest
     steps:
@@ -255,9 +265,9 @@ jobs:
           allowUpdates: true
           replacesArtifacts: true
           draft: false
-          # Only *-beta* tags are marked Pre-release; v1.0.0 / v1.1.0 are full releases
-          prerelease: ${{ contains(github.ref_name, 'beta') }}
-          makeLatest: ${{ !contains(github.ref_name, 'beta') }}
+          # Beta and test tags are marked Pre-release; v1.0.0 / v1.1.0 are full releases
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'test') }}
+          makeLatest: ${{ !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'test') }}
           name: One Trick ${{ github.ref_name }}
           body: |
             **One Trick ${{ github.ref_name }}** — production release.
