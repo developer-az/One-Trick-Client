@@ -86,6 +86,7 @@ import {
     hideOverlay,
     setOverlaySlotContent,
     getOverlayWindowStats,
+    getOverlayBackendInfo,
     type FrameCalibration,
 } from './overlay-window';
 import {
@@ -700,6 +701,7 @@ app.whenReady().then(() => {
             totalMemoryMb: processes.reduce((sum, p) => sum + p.memoryMb, 0),
             overlayWindows: overlay.windows,
             overlayVisible: overlay.visible > 0,
+            overlayBackend: getOverlayBackendInfo(),
             gpuAcceleration: getAppSettings().gpuAcceleration,
             gpuActive: gpuAccelerationAtLaunch(),
             hotkeys: getKeyHookStatus(),

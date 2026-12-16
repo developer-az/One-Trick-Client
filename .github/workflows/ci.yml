@@ -96,6 +96,9 @@ jobs:
       - name: Mayhem HUD visibility (OCR-gated)
         run: npm run verify:mayhem-visibility
 
+      - name: Mayhem card geometry (measured layout, shipped pixel probes under pwsh)
+        run: npm run verify:mayhem-card-geometry
+
       - name: verify mayhem OCR (Windows OCR + matcher)
         run: npm run verify:mayhem-ocr
 

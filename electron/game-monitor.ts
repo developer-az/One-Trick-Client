@@ -134,7 +134,7 @@ import {
 import { isMayhemAugmentHudVisible } from '../src/logic/mayhem/visibility';
 import { isUnknownMayhemAugmentId } from '../src/logic/mayhem/match';
 import { pickedMayhemAugment, type MayhemCardCursor } from '../src/logic/mayhem/selection';
-import { MAYHEM_MIN_FULL_ROLL } from '../src/logic/mayhem/offerLimits';
+import { MAYHEM_MAX_OWNED, MAYHEM_MIN_FULL_ROLL } from '../src/logic/mayhem/offerLimits';
 import { decideMayhemPageUp } from '../src/logic/mayhem/hotkey';
 import { loadMayhemBundle, refreshMayhemBundleIfStale } from './mayhem-data';
 import { getLiveBuild } from './live-builds';
@@ -1455,6 +1455,8 @@ let mayhemPickVoidAtMs = 0;
  * copied here because the display ids are purged as soon as the pick counts.
  */
 let mayhemVanish: { cursor: MayhemCardCursor | null; rollIds: string[] } | null = null;
+/** Where the cards of the roll on screen were read (full-frame x), keyed by the roll. */
+let mayhemRollColumns: { key: string; columns: number[] } | null = null;
 /** The augment attributed to the last counted pick, so a reroll can take it back. */
 let mayhemPickedAugmentId: string | null = null;
 /** One bounded shape log per match: does the Live Client expose augments at all? */
@@ -1679,7 +1681,7 @@ function syncMayhemOwnedFromLive(ids: string[]): void {
         if (id && !merged.includes(id)) merged.push(id);
     }
     if (merged.length === owned.length) return;
-    setOwnedMayhemAugmentIds(merged.slice(0, 5));
+    setOwnedMayhemAugmentIds(merged.slice(0, MAYHEM_MAX_OWNED));
     setMayhemPicksTaken(Math.max(getMayhemPicksTaken(), merged.length));
     overlayLog('mayhem-live-owned', { count: merged.length });
 }
@@ -1690,10 +1692,14 @@ function syncMayhemOwnedFromLive(ids: string[]): void {
  * counted, but no augment is invented.
  */
 function recordMayhemPickedAugment(rollIds: string[], cursor: MayhemCardCursor | null): void {
-    const picked = pickedMayhemAugment(rollIds, cursor);
+    // The roll's own card positions when this exact roll was read; otherwise the
+    // measured layout. Either way the cursor and the columns are full-frame.
+    const columns = mayhemRollColumns?.key === rollIds.join(',') ? mayhemRollColumns.columns : null;
+    const picked = pickedMayhemAugment(rollIds, cursor, columns);
     overlayLog('mayhem-augment-pick', {
         roll: rollIds.join(','),
         cursor: cursor ? `${cursor.x},${cursor.y}` : 'none',
+        columns: columns ? columns.join(',') : 'layout',
         slot: picked?.index ?? null,
         id: picked?.id ?? null,
         source: picked ? 'cursor' : 'unknown',
@@ -2209,6 +2215,9 @@ async function tickMayhemOcr(): Promise<void> {
     // already used this frame's ids only (frameIds) inside the engine.
     mayhemOfferIds = commit.displayIds;
     const read = scan.read;
+    if (read?.valid && read.columns && read.columns.length === read.ids.length && read.ids.length > 0) {
+        mayhemRollColumns = { key: read.ids.join(','), columns: read.columns.slice() };
+    }
     // The first frame where the cards are gone: the click that closed the
     // selection screen happened just before it, so this cursor names the card.
     if (read && mayhemOfferIds.length > 0) {
@@ -2327,6 +2336,7 @@ function resetMatchCaches(): void {
     mayhemPickVoidRollIds = [];
     mayhemPickVoidAtMs = 0;
     mayhemVanish = null;
+    mayhemRollColumns = null;
     mayhemPickedAugmentId = null;
     mayhemLiveAugmentShapeLogged = false;
     lastChampSelectEnemies = [];
@@ -2999,7 +3009,7 @@ function restoreResumableMatch(): void {
     const owned = getOwnedMayhemAugmentIds();
     const mergedOwned = [...owned];
     for (const id of saved.mayhemOwnedIds) if (!mergedOwned.includes(id)) mergedOwned.push(id);
-    if (mergedOwned.length !== owned.length) setOwnedMayhemAugmentIds(mergedOwned.slice(0, 5));
+    if (mergedOwned.length !== owned.length) setOwnedMayhemAugmentIds(mergedOwned.slice(0, MAYHEM_MAX_OWNED));
     const picks = Math.max(getMayhemPicksTaken(), saved.mayhemPicksTaken, mergedOwned.length);
     if (picks !== getMayhemPicksTaken()) setMayhemPicksTaken(picks);
     if (!mayhemPollStartedThisMatch && saved.mayhemPollStarted) {

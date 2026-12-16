@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0-beta.9
+
+- The overlay no longer falls back to the window that disappears about 10 minutes into a match. One Trick saved whichever overlay engine was running into your settings, so a single fallback (or one run of a build without the native setting) made every later beta start on the Chromium overlay, the one that drops out mid-game. The setting is now only saved when you choose an engine yourself, a fallback lasts for that match only (at most twice per session), and Performance shows which engine is drawing the overlay.
+- ARAM Mayhem reads the cards where they really are. The card pixel check and the mouse position were measured in the capture crop but compared against full-screen positions, so the check could never confirm a card on the real layout and clicks on the outer half of the left or right card picked nothing. Everything now uses one layout measured from real screenshots, and a reroll or hide click is never counted as a pick.
+- Four-card rolls (Maestro) are read when the fourth card is the same size as the others. Before, such a roll was read as two cards and never shown.
+- Augments from headliner extra screens (Pentakill, K/DA, Superfans) are kept: the owned list holds up to 8 instead of 5.
+- Surge Field (Prismatic) is recognised; it was missing from both augment data sources.
+- The in-game augment panel no longer prints each augment's name twice: the second line now says why (champion fit, pick rate or the verdict).
+- Clearer Mayhem page wording.
+
 ## 1.8.0-beta.8
 
 - ARAM Mayhem now works with four augment cards on screen (the Maestro headliner lets you choose from 4). Every part of the pipeline used to cut a roll to three: the HUD payload, the offer stabiliser, ranking and the Mayhem page. A four-card roll is now shown whole, ranked as a roll, and a partial read of it no longer flaps down to three. Three-card rolls behave exactly as before.

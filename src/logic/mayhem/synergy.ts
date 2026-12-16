@@ -73,6 +73,12 @@ export function championAffinityTags(champion: Champion): string[] {
   return [...out];
 }
 
+/** How a tag reads in a sentence: stat acronyms stay upper case ("AD", not "ad"). */
+const TAG_LABEL: Record<string, string> = { ad: 'AD', ap: 'AP', dot: 'damage-over-time' };
+export function augmentTagLabel(tag: string): string {
+  return TAG_LABEL[tag] ?? tag.replace(/_/g, ' ');
+}
+
 export function synergyScore(owned: MayhemAugment[], candidate: MayhemAugment): { score: number; reasons: string[] } {
   const reasons: string[] = [];
   let score = 0;
@@ -81,7 +87,7 @@ export function synergyScore(owned: MayhemAugment[], candidate: MayhemAugment): 
     if (ownedTags.has(tag)) {
       const bump = STACK_BONUS[tag] ?? 6;
       score += bump;
-      reasons.push(`Stacks with your ${tag.replace(/_/g, ' ')} augments (+${bump})`);
+      reasons.push(`Stacks with your ${augmentTagLabel(tag)} augments (+${bump})`);
     }
   }
   return { score, reasons: reasons.slice(0, 3) };
@@ -94,7 +100,7 @@ export function archetypeFitScore(champion: Champion, candidate: MayhemAugment):
   for (const tag of effectiveAugmentTags(candidate)) {
     if (affinity.has(tag)) {
       score += 8;
-      reasons.push(`Fits ${champion.name}'s ${tag.replace(/_/g, ' ')} profile`);
+      reasons.push(`Fits ${champion.name}'s ${augmentTagLabel(tag)} profile`);
     }
   }
   return { score, reasons: reasons.slice(0, 2) };

@@ -138,6 +138,19 @@ export const PerformanceView: React.FC = () => {
       tone: stats?.overlayVisible ? 'warn' : 'muted',
     },
     {
+      label: 'Overlay engine',
+      value: !stats?.overlayBackend
+        ? 'Checking'
+        : stats.overlayBackend.backend === 'native'
+          ? 'Native presenter'
+          : stats.overlayBackend.source === 'fallback'
+            ? 'Chromium window (native failed this match)'
+            : stats.overlayBackend.source === 'platform'
+              ? 'Chromium window'
+              : 'Chromium window (chosen)',
+      tone: stats?.overlayBackend?.backend === 'native' ? 'live' : 'warn',
+    },
+    {
       label: 'League display mode',
       value: !stats?.environment.windowMode
         ? 'Unknown'
