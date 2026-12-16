@@ -359,6 +359,7 @@ export const App: React.FC = () => {
       className="ot-shell"
       ref={shellRef}
       data-ot-view={view}
+      data-ot-stage={status.stage}
       style={{
         ['--ot-disk-size' as string]: `${disk}px`,
         ['--ot-titlebar-right' as string]: `${titlebar.right}px`,

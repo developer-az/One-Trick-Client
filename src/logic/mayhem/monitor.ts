@@ -34,6 +34,7 @@ import {
 } from './pickCount';
 import { MAYHEM_AUGMENT_LEVELS } from './augmentSchedule';
 import { nextMayhemPickLevel } from './pickPhase';
+import { MAYHEM_MIN_FULL_ROLL } from './offerLimits';
 import { isMayhemAugmentHudVisible, MIN_SINGLE_OFFER_SCANS } from './visibility';
 
 /** Bounded discovery: at most one scan per this window (foreground-only). */
@@ -121,8 +122,14 @@ export interface MayhemMonitorRead {
    * and hand-built reads, which keep the old behaviour.
    */
   cardsVisible?: boolean;
-  /** Cursor normalized to the captured offer band; names the clicked card. */
+  /** Cursor in full game-frame fractions; names the clicked card. */
   cursor?: { x: number; y: number };
+  /**
+   * Full-frame x of each card this frame displayed, aligned with `ids`. Only
+   * set when the accepted ids are exactly the cards read (a 3-of-4 read that
+   * kept the fourth card has no column for it).
+   */
+  columns?: number[];
 }
 
 /** A read before the trust gate is attached: everything except `owner`. */
@@ -481,6 +488,7 @@ export async function runMayhemMonitorScan(
 
   const read = await runOcr(MAYHEM_DISCOVERY_MIN_OFFERS);
   const before = next.counter.picksTaken;
+  next.counter.swapped = false;
   // A failed capture / missing game window / OCR exception is not a frame at
   // all: it must not advance or reset either streak. Focus is not part of the
   // decision: the overlay may own the foreground while the game is captured.
@@ -509,7 +517,7 @@ export async function runMayhemMonitorScan(
   // an empty/partial read, and a placeholder row is not proof of an offer. A
   // frame with no known id at all (junk) still counts nothing.
   const proofOffers =
-    offers >= 2 || (offers >= 1 && read.frameDisplayCount >= 3)
+    offers >= 2 || (offers >= 1 && read.frameDisplayCount >= MAYHEM_MIN_FULL_ROLL)
       ? Math.max(offers, 2)
       : offers;
   if (read.fresh) {
@@ -531,6 +539,7 @@ export async function runMayhemMonitorScan(
         blackFrame: read.blackFrame,
         liveAugmentIds: input.liveAugmentIds,
         hasDisplayedOffers: read.frameDisplayCount > 0,
+        offerIds: read.frameIds,
       });
     }
     if (usable) {
@@ -686,6 +695,8 @@ export interface MayhemPollChainOptions {
 
 export interface MayhemPollChain {
   start(delayMs: number): void;
+  /** Bring the next poll forward to `delayMs` from now; a poll already due sooner is left alone. */
+  wake(delayMs: number): void;
   stop(): void;
   /** A poll is armed or a scan is still running. */
   isRunning(): boolean;
@@ -710,6 +721,7 @@ export function createMayhemPollChain(options: MayhemPollChainOptions): MayhemPo
   let armed = false;
   let ticking = 0;
   let stopped = true;
+  let dueAt = 0;
 
   const safeDelay = (): number => {
     try {
@@ -748,12 +760,19 @@ export function createMayhemPollChain(options: MayhemPollChainOptions): MayhemPo
   function arm(delayMs: number): void {
     if (stopped) return;
     armed = true;
+    dueAt = Date.now() + Math.max(0, delayMs);
     handle = timers.set(fire, Math.max(0, delayMs));
   }
 
   return {
     start(delayMs: number): void {
       stopped = false;
+      if (armed) timers.clear(handle);
+      arm(delayMs);
+    },
+    wake(delayMs: number): void {
+      if (stopped) return;
+      if (armed && dueAt <= Date.now() + delayMs) return;
       if (armed) timers.clear(handle);
       arm(delayMs);
     },

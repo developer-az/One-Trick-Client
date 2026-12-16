@@ -7,6 +7,7 @@ import {
 } from './synergy';
 import { isLiveMayhemAugment } from './bundleSanitize';
 import { isUnknownMayhemAugmentId, unknownMayhemAugmentLabel } from './match';
+import { MAYHEM_MAX_OFFERS } from './offerLimits';
 import type { MayhemAugment, MayhemBundle, MayhemVerdict, RankedMayhemChoice } from './types';
 
 function byId(bundle: MayhemBundle): Map<string, MayhemAugment> {
@@ -241,7 +242,7 @@ export function rankMayhemChoices(
   const uniqueCandidates = [...new Set(candidateIds)].filter(Boolean);
   const knownCandidateIds = uniqueCandidates.filter((id) => map.has(id));
   const unknownCandidateIds = uniqueCandidates.filter((id) => !map.has(id));
-  const rollMode = uniqueCandidates.length > 0 && uniqueCandidates.length <= 3;
+  const rollMode = uniqueCandidates.length > 0 && uniqueCandidates.length <= MAYHEM_MAX_OFFERS;
 
   const ranked: RankedMayhemChoice[] = knownCandidateIds.map((id) => {
     const aug = map.get(id)!;
@@ -294,7 +295,14 @@ export function rankMayhemChoices(
       rarity: aug.rarity,
       score: Math.round(score * 10) / 10,
       reasons: [...new Set(reasons)].slice(0, 4),
-      headline: headline ?? (aug.pickRateRank === 999 && !aug.pickRate ? 'No pick data yet: read the card text' : aug.name),
+      // Never the augment's own name: the panel prints the name on the line
+      // above, so a name fallback showed every card twice. With no specific
+      // reason, the champion-fit line or the verdict's own text says why.
+      headline:
+        headline ??
+        (aug.pickRateRank === 999 && !aug.pickRate
+          ? 'No pick data yet: read the card text'
+          : fit.reasons[0] ?? pick.reason ?? ''),
       rank: 0,
       verdict: 'skip',
     };

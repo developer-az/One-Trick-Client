@@ -3,6 +3,7 @@ import { isDesktop } from '../hooks';
 import type { Champion } from '../../logic/pykeLogic';
 import { findAugment, rankMayhemChoices, searchAugments, suggestMayhemAugments } from '../../logic/mayhem';
 import type { MayhemAugment } from '../../logic/mayhem/types';
+import { MAYHEM_MAX_OFFERS } from '../../logic/mayhem/offerLimits';
 import { useMayhemBundle } from '../mayhem/useMayhemBundle';
 import { Badge, Card, CardHeader, EmptyState, Portrait } from '../ui';
 import { LiveBuildCard } from '../LiveBuildCard';
@@ -55,8 +56,8 @@ export const MayhemView: React.FC<{
     });
     void api.getMayhemRoll?.().then((res) => {
       if (res?.success && res.roll?.length) {
-        setRollIds(res.roll.slice(0, 3));
-        saveIds(ROLL_KEY, res.roll.slice(0, 3));
+        setRollIds(res.roll.slice(0, MAYHEM_MAX_OFFERS));
+        saveIds(ROLL_KEY, res.roll.slice(0, MAYHEM_MAX_OFFERS));
       }
     });
   };
@@ -182,12 +183,12 @@ export const MayhemView: React.FC<{
             ARAM Mayhem <Badge tone="gold">Beta</Badge>
           </h1>
           <p className="ot-page-sub">
-            Experimental overlay + OCR for Mayhem only — ranked and classic SR are unchanged. Rank augment rolls for your
-            champion and what you already took. Uses combo lists and pick-rate data from{' '}
+            Ranks every augment roll for your champion and the augments you already own. Ranked and classic games are
+            unaffected. Combo lists and pick rates come from{' '}
             <a href="https://arammayhem.com/data/" className="text-[color:var(--ot-gold)]" target="_blank" rel="noreferrer">
               arammayhem.com
             </a>{' '}
-            (CC BY). Win rates are not published there — scores are synergy + editorial combos, not live WR.
+            (CC BY); scores come from synergy and editorial combos, not win rates.
           </p>
         </div>
         <button type="button" className="ot-btn ot-btn-ghost shrink-0" onClick={() => void refresh()} disabled={refreshing}>
@@ -198,16 +199,16 @@ export const MayhemView: React.FC<{
       <p className="text-xs ot-faint mb-4">
         Patch {bundle.meta.patch}
         {bundle.meta.statsDate ? ` · stats ${bundle.meta.statsDate}` : ''}
-        {loading ? ' · loading cache…' : ''}
-        {lastFromNetwork === false ? ' · offline bundle (fetch failed)' : ''}
-        {lastFromNetwork === true ? ' · updated from network' : ''}
+        {loading ? ' · loading…' : ''}
+        {lastFromNetwork === false ? ' · offline data (update failed)' : ''}
+        {lastFromNetwork === true ? ' · up to date' : ''}
       </p>
 
       {champion && <LiveBuildCard championId={champion.id} role="Mid" mode="aram" />}
 
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
         <Card>
-          <CardHeader title="Your champion" sub="Match Riot's internal id (e.g. Pyke, Brand)." />
+          <CardHeader title="Your champion" sub="Set on its own in game. Pick one here to plan ahead." />
           {champion ? (
             <div className="flex items-center gap-3 mb-3">
               <Portrait champion={champion} size={40} />
@@ -241,7 +242,7 @@ export const MayhemView: React.FC<{
         </Card>
 
         <Card>
-          <CardHeader title="Manual fix" sub="OCR fills the roll automatically in-game. Use this only if a name was misread." />
+          <CardHeader title="Fix a misread" sub="The overlay reads the cards by itself. Add an augment here only if a name came out wrong." />
           <input
             className="ot-input w-full mb-2"
             placeholder="Type augment name…"
@@ -269,9 +270,9 @@ export const MayhemView: React.FC<{
             </ul>
           ) : null}
           <p className="text-xs ot-faint">
-            Community reads:{' '}
+            Community notes:{' '}
             <a href={redditSearch} target="_blank" rel="noreferrer" className="text-[color:var(--ot-gold)]">
-              Reddit search
+              search Reddit
             </a>
           </p>
         </Card>
@@ -280,7 +281,8 @@ export const MayhemView: React.FC<{
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
         <AugmentList
           title="Already owned"
-          sub="Augments you picked at 3 / 7 / 11…"
+          sub="Taken this match: levels 3, 7, 11, 15 and headliner extras."
+          empty="None yet. Picks are added as you take them."
           augments={ownedAugments}
           onRemove={(id) => removeAugment(id, 'owned')}
           onClear={() => {
@@ -290,7 +292,8 @@ export const MayhemView: React.FC<{
         />
         <AugmentList
           title="On-screen roll"
-          sub="HUD only when OCR sees augment cards · Page Down scan · Page Up close"
+          sub="The cards on screen now. Page Down scans, Page Up closes the panel."
+          empty="No cards on screen."
           augments={rollIds.map((id) => bundle.augments.find((a) => a.id === id)).filter((a): a is MayhemAugment => !!a)}
           onRemove={(id) => removeAugment(id, 'roll')}
           onClear={() => {
@@ -362,10 +365,11 @@ export const MayhemView: React.FC<{
 const AugmentList: React.FC<{
   title: string;
   sub: string;
+  empty: string;
   augments: MayhemAugment[];
   onRemove: (id: string) => void;
   onClear: () => void;
-}> = ({ title, sub, augments, onRemove, onClear }) => (
+}> = ({ title, sub, empty, augments, onRemove, onClear }) => (
   <Card>
     <div className="flex items-start justify-between gap-2 mb-2">
       <CardHeader title={title} sub={sub} />
@@ -392,7 +396,7 @@ const AugmentList: React.FC<{
         ))}
       </ul>
     ) : (
-      <p className="text-sm ot-muted">None yet — search and add above.</p>
+      <p className="text-sm ot-muted">{empty}</p>
     )}
   </Card>
 );
