@@ -43,7 +43,7 @@ Renderer (React) ── IPC ── overlay window (overlay-window.ts) ── tip
 - **Native modules:** a custom compiled `onetrick-keys.exe` (`native/keyhook/keyhook.c`,
   MinGW). There is **no Rust/C# sidecar yet** — the only "sidecar" is the Python OCR script.
 - **ffmpeg:** not currently a dependency — needed in Phase 6.
-- **Verify scripts:** ~35 `verify_*.ts` files at repo root — new phases add their own
+- **Verify scripts:** ~35 `verify_*.ts` files under `scripts/verify/` — new phases add their own
   `verify_*` script in the same style and wire into `package.json`.
 
 ## The resolution / HUD-settings variability question

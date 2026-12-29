@@ -35,7 +35,7 @@ Current anchors (line numbers drift; grep the symbol):
 | `parseMayhemOcrOutput`, `__OT_CURSOR__` | `src/logic/mayhem/ocrOutput.ts` |
 | `MAYHEM_CARDS_GONE_SCANS_REQUIRED`, `MAYHEM_CARDS_GONE_GRACE_MS`, `mayhemUnverifiedAfterRead` | `src/logic/mayhem/monitor.ts` |
 | `MAYHEM_OCR_UNVERIFIED_OUTCOME`, `mayhemOcrHintValue` | `electron/game-monitor.ts` |
-| `verify_mayhem_indigo_cards.ts` (rarity matrix), `verify_mayhem_dark_cards.ts`, `verify_mayhem_partial_roll.ts`, `verify_mayhem_pick_selection.ts` | repo root |
+| `verify_mayhem_indigo_cards.ts` (rarity matrix), `verify_mayhem_dark_cards.ts`, `verify_mayhem_partial_roll.ts`, `verify_mayhem_pick_selection.ts` | `scripts/verify/` |
 | `scripts/mayhem-diagnose.ts` | one-image reader diagnosis |
 
 ---
