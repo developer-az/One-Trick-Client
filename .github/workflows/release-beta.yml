@@ -74,7 +74,7 @@ jobs:
       - name: Packaging metadata and release pipeline checks
         run: |
           npm run verify:packaging
-          npx --yes tsx verify_release_pipeline.ts
+          npx --yes tsx scripts/verify/verify_release_pipeline.ts
           npm run verify:native-presenter
 
       - name: Build app, electron main
