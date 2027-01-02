@@ -3,6 +3,7 @@ param(
   [string]$ImagePath = '',
   [switch]$CaptureScreen,
   [switch]$UseGameWindow,
+  [switch]$BoundsOnly,
   [double]$LeftFrac = 0.08,
   [double]$TopFrac = 0.18,
   [double]$WidthFrac = 0.84,
@@ -35,10 +36,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 public class OTMayhemWin32 {
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
@@ -81,6 +84,7 @@ function Find-GameWindow {
   $callback = [OTMayhemWin32+EnumWindowsProc]{
     param([IntPtr]$hWnd, [IntPtr]$lParam)
     if (-not [OTMayhemWin32]::IsWindowVisible($hWnd)) { return $true }
+    if ($BoundsOnly -and [OTMayhemWin32]::IsIconic($hWnd)) { return $true }
     $sb = New-Object System.Text.StringBuilder 256
     [void][OTMayhemWin32]::GetClassName($hWnd, $sb, 256)
     $className = $sb.ToString()
@@ -116,6 +120,16 @@ function Find-GameWindow {
   }
   [void][OTMayhemWin32]::EnumWindows($callback, [IntPtr]::Zero)
   return $script:found
+}
+
+if ($BoundsOnly) {
+  # Measure the client without loading OCR or capturing pixels.
+  try { [void][OTMayhemWin32]::SetThreadDpiAwarenessContext([IntPtr](-4)) } catch { }
+  $game = Find-GameWindow
+  if ($game) {
+    $game | Select-Object Left, Top, Width, Height | ConvertTo-Json -Compress
+  }
+  exit 0
 }
 
 # Is the captured game window genuinely on top? Two cases are trusted: the game

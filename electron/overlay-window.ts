@@ -3,7 +3,9 @@ import { userDataDir } from './paths';
 import fs from 'fs';
 import path from 'path';
 import { readLeagueHudScales } from './league-settings';
-import { DEFAULT_FRAME_FIT, frameFit } from '../src/overlay/leagueGeometry';
+import { DEFAULT_FRAME_FIT, migrateFrameFit } from '../src/overlay/leagueGeometry';
+import { execFile } from 'child_process';
+import { mayhemOcrScriptPath } from '../src/logic/mayhem/ocrRunner';
 import { overlayWindowFaults, overlayWindowWanted } from './overlay-bounds';
 import { overlayLog } from './overlay-log';
 import { lockedBoundsDrift } from './focus-safety';
@@ -234,6 +236,10 @@ const HEALTH_LOG_EVERY_MS = 60_000;
  */
 export function setOverlayMatchActive(active: boolean): void {
     matchActive = active;
+    if (!active) {
+        gameClient = null;
+        measurement++;
+    }
     // Each match gets a fresh health line.
     lastHealthSignature = '';
     lastHealthLogAt = 0;
@@ -356,7 +362,7 @@ function syncNativeVisibility(): void {
 
 function syncWindowVisibility(win: BrowserWindow): void {
     if (win.isDestroyed()) return;
-    const want = shouldShowWindow();
+    const want = !isNativeLocked() && shouldShowWindow();
     const visible = win.isVisible();
     if (want && !visible) {
         win.showInactive();
@@ -404,7 +410,7 @@ export function noteOverlayHudReport(webContentsId: number, summary: string): vo
 
 export function setOverlaySlotContent(webContentsId: number, hasContent: boolean): void {
     const isNative = isNativeLocked() && windowHasWebContents(osrWin, webContentsId);
-    const isElectron = windowHasWebContents(overlayWin, webContentsId);
+    const isElectron = !isNativeLocked() && windowHasWebContents(overlayWin, webContentsId);
     if (!isNative && !isElectron) return;
     // During a match the window stays shown whatever the page says, so a
     // content drop never reached the log. Record each change.
@@ -694,12 +700,12 @@ function normalizeChromeColor(value: unknown): string | null {
     return /^#[0-9A-Fa-f]{6}$/.test(v) ? v.toLowerCase() : null;
 }
 
-function normalizeFrameCalibration(value: unknown): FrameCalibration | null {
+function normalizeFrameCalibration(value: unknown, mapped: boolean): FrameCalibration | null {
     if (!value || typeof value !== 'object') return null;
     const v = value as Record<string, unknown>;
     const nums = ['dx', 'dy', 'dw', 'dh'].map((k) => (Number.isFinite(v[k]) ? Number(v[k]) : 0));
     const frame = { dx: nums[0], dy: nums[1], dw: nums[2], dh: nums[3], fit: typeof v.fit === 'number' ? v.fit : undefined };
-    return { ...frame, fit: frameFit(frame) };
+    return { ...frame, fit: migrateFrameFit(frame, mapped) };
 }
 let interactiveBounds: Electron.Rectangle | null = null;
 
@@ -736,8 +742,46 @@ export function getOverlayWindow(): BrowserWindow | null {
     return overlayWindows()[0] || null;
 }
 
-/** The display the overlay lives on. Window placement and slot metadata must agree on it. */
+/** Screen-relative client bounds in Electron device-independent pixels. */
+let gameClient: Electron.Rectangle | null = null;
+let measurement = 0;
+
+// Only on sync / display changes. No capture, OCR or per-frame window queries.
+function measureGameClient(): void {
+    if (process.platform !== 'win32' || !app?.getAppPath || !matchActive) return;
+    const request = ++measurement;
+    const script = mayhemOcrScriptPath(app.getAppPath());
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-BoundsOnly'],
+        { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+            if (request !== measurement) return;
+            let next: Electron.Rectangle | null = null;
+            if (!error && stdout.trim()) {
+                try {
+                    const { Left: x, Top: y, Width: width, Height: height } = JSON.parse(stdout);
+                    if ([x, y, width, height].every(Number.isSafeInteger) && width >= 200 && height >= 200) {
+                        next = screen.screenToDipRect(null, { x, y, width, height });
+                    }
+                } catch { /* Fall back to the full display when no client can be measured. */ }
+            }
+            // Alt-tab can temporarily minimise League during alignment.
+            if (!next && gameClient) return;
+            gameClient = next;
+            const display = overlayDisplay();
+            if (isNativeLocked() && nativeSurface) {
+                nativeSurface.setDisplay({ ...display.bounds, scaleFactor: display.scaleFactor });
+            } else if (alignMode || clickThrough) applyFullscreenBounds();
+            broadcastOverlayMeta();
+        });
+}
+
+function clientViewport(display: Electron.Display): Electron.Rectangle | null {
+    if (!gameClient) return null;
+    const { x, y, width, height } = gameClient;
+    return { x: x - display.bounds.x, y: y - display.bounds.y, width, height };
+}
+
 function overlayDisplay(): Electron.Display {
+    if (gameClient) return screen.getDisplayMatching(gameClient);
     if (overlayWin && !overlayWin.isDestroyed()) {
         return screen.getDisplayMatching(overlayWin.getBounds()) || screen.getPrimaryDisplay();
     }
@@ -781,7 +825,10 @@ let electronDisplayWatchInstalled = false;
 function installElectronDisplayWatch(): void {
     if (electronDisplayWatchInstalled) return;
     electronDisplayWatchInstalled = true;
-    const onChange = (): void => reapplyLockedBoundsIfDrifted('display-change');
+    const onChange = (): void => {
+        reapplyLockedBoundsIfDrifted('display-change');
+        if (!isNativeLocked()) measureGameClient();
+    };
     screen.on('display-metrics-changed', onChange);
     screen.on('display-added', onChange);
     screen.on('display-removed', onChange);
@@ -900,10 +947,11 @@ function loadSettings(): void {
         if (savedColor) chromeColor = savedColor;
         const savedTextScale = normalizeOverlayTextScale(settings.overlayTextScale);
         if (savedTextScale != null) overlayTextScale = savedTextScale;
-        const savedCalibration = settings as { calibration?: { ability?: unknown; minimap?: unknown } };
+        const savedCalibration = settings as { mappedFrames?: boolean; calibration?: { ability?: unknown; minimap?: unknown } };
         if (savedCalibration.calibration) {
-            const ability = normalizeFrameCalibration(savedCalibration.calibration.ability);
-            const minimap = normalizeFrameCalibration(savedCalibration.calibration.minimap);
+            const mapped = savedCalibration.mappedFrames === true;
+            const ability = normalizeFrameCalibration(savedCalibration.calibration.ability, mapped);
+            const minimap = normalizeFrameCalibration(savedCalibration.calibration.minimap, mapped);
             if (ability) calibration.ability = ability;
             if (minimap) calibration.minimap = minimap;
         }
@@ -979,6 +1027,7 @@ function writeSettingsNow(preferLeagueCfg: boolean): void {
                 overlayTextScale,
                 interactiveBounds,
                 calibration,
+                mappedFrames: true,
                 hudModules,
                 hudLayout,
                 hudSkin,
@@ -1028,6 +1077,7 @@ export function syncScalesFromLeague(): {
     gameHeight?: number;
 } {
     const league = readLeagueHudScales();
+    measureGameClient();
     if (league) {
         hudScale = league.hudScale;
         mapScale = league.mapScale;
@@ -1095,7 +1145,8 @@ function installNativeWatchers(): void {
     nativeWatchersInstalled = true;
     const onDisplayChange = (): void => {
         if (!isNativeLocked() || !nativeSurface) return;
-        const display = screen.getPrimaryDisplay();
+        measureGameClient();
+        const display = overlayDisplay();
         nativeSurface.setDisplay({
             x: display.bounds.x,
             y: display.bounds.y,
@@ -1219,7 +1270,8 @@ function createNativeOverlayWindow(display: Electron.Display): BrowserWindow {
 }
 
 export function createOverlayWindow(): BrowserWindow {
-    loadSettings();
+    // Switching surfaces may precede the debounced settings write.
+    ensureSettingsLoaded();
     // Backend-aware early return: in native locked mode the hidden Electron
     // panel (kept for the next unlock) must not satisfy this check.
     if (backend === 'native' && process.platform === 'win32' && clickThrough && !alignMode) {
@@ -1230,9 +1282,9 @@ export function createOverlayWindow(): BrowserWindow {
         return overlayWin;
     }
 
-    // Always re-read game.cfg on overlay create so frames match Interface scales
-    syncScalesFromLeague();
-    const display = screen.getPrimaryDisplay();
+    // A second surface shares the live scales, including manual slider edits.
+    if ((!overlayWin || overlayWin.isDestroyed()) && (!osrWin || osrWin.isDestroyed())) syncScalesFromLeague();
+    const display = overlayDisplay();
 
     if (backend === 'native' && process.platform === 'win32' && clickThrough && !alignMode) {
         return createNativeOverlayWindow(display);
@@ -1284,8 +1336,9 @@ export function createOverlayWindow(): BrowserWindow {
     assertAlwaysOnTop(overlayWin);
     applyCaptureProtection(overlayWin);
 
-    // Default: a fullscreen click-through surface, so the game is never blocked.
-    setClickThrough(true);
+    // Creating the interactive surface for the first time must not re-lock
+    // the presenter halfway through setAlignMode / setClickThrough(false).
+    if (clickThrough && !alignMode) setClickThrough(true);
     // A fresh HWND during a live game shows at once: the loading layer counts as content.
     if (matchActive) syncWindowVisibility(overlayWin);
 
@@ -1298,7 +1351,7 @@ export function createOverlayWindow(): BrowserWindow {
     armOverlayRenderer(overlayWin);
     overlayWin.on('blur', () => {
         // Never tear down on blur — just re-assert topmost while supposed to be visible
-        if (userHidden || !overlayWin || overlayWin.isDestroyed()) return;
+        if (isNativeLocked() || userHidden || !overlayWin || overlayWin.isDestroyed()) return;
         if (clickThrough && !alignMode) {
             try {
                 for (const win of overlayWindows()) {
@@ -1436,11 +1489,14 @@ export function hideOverlay(): void {
 }
 
 export function destroyOverlay(): void {
+    measurement++;
+    gameClient = null;
     overlayLog('destroy', { windows: overlayWindows().length, backend: isNativeLocked() ? 'native' : 'electron' });
     // A fallback belongs to the match it happened in: the next match tries the
     // native presenter again, unless it already failed repeatedly this run.
     if (nativeFallbackLatched && shouldClearFallbackLatch(fallbackCount)) {
         nativeFallbackLatched = false;
+        settingsLoaded = false;
         overlayLog('backend-fallback-cleared', { fallbacks: fallbackCount });
     }
     if (persistTimer) {
@@ -1565,7 +1621,7 @@ export function setOverlayUserHidden(hidden: boolean, deps?: OverlayUserHiddenDe
 
 function applyFullscreenBounds(): void {
     if (!overlayWin || overlayWin.isDestroyed()) return;
-    const display = screen.getDisplayMatching(overlayWin.getBounds()) || screen.getPrimaryDisplay();
+    const display = overlayDisplay();
     overlayWin.setBounds(display.bounds);
     overlayWin.setMovable(false);
 }
@@ -1608,8 +1664,10 @@ export function setClickThrough(enabled: boolean): void {
                 overlayWin.hide();
             }
             if (!osrWin || osrWin.isDestroyed()) createOverlayWindow();
-            syncNativeVisibility();
+            const display = overlayDisplay();
+            nativeSurface?.setDisplay({ ...display.bounds, scaleFactor: display.scaleFactor });
             broadcastOverlayMeta();
+            syncNativeVisibility();
             return;
         }
         // Unlocking: the Electron compact panel is the surface.
@@ -1666,6 +1724,8 @@ export function isAlignMode(): boolean {
 
 /** Fullscreen HUD/minimap guides for calibration — not the same as Unlock/Move. */
 export function setAlignMode(enabled: boolean): boolean {
+    if (!enabled && !alignMode) return false;
+    if (enabled) measureGameClient();
     if (backend === 'native' && process.platform === 'win32') {
         // Align is always the Electron surface (guides need clicks).
         electronSurfaceActive = true;
@@ -1778,6 +1838,7 @@ export function setMapScale(scale: number): number {
 }
 
 export function getCalibration(): OverlayCalibration {
+    ensureSettingsLoaded();
     return calibration;
 }
 
@@ -1787,10 +1848,11 @@ export function adjustCalibration(
     field: keyof FrameCalibration,
     delta: number
 ): OverlayCalibration {
+    ensureSettingsLoaded();
     if (!Number.isFinite(delta) || (target !== 'ability' && target !== 'minimap') ||
         !['dx', 'dy', 'dw', 'dh', 'fit'].includes(field)) return calibration;
     const next = field === 'fit'
-        ? Math.max(50, Math.min(200, delta))
+        ? (delta === DEFAULT_FRAME_FIT ? DEFAULT_FRAME_FIT : Math.max(50, Math.min(200, delta)))
         : Math.max(-400, Math.min(400, calibration[target][field] + delta));
     calibration = {
         ...calibration,
@@ -1802,6 +1864,7 @@ export function adjustCalibration(
 }
 
 export function resetCalibration(): OverlayCalibration {
+    ensureSettingsLoaded();
     calibration = {
         ability: { ...DEFAULT_CALIBRATION.ability },
         minimap: { ...DEFAULT_CALIBRATION.minimap },
@@ -1868,8 +1931,8 @@ export interface OverlaySlot {
  * frames is never in it - the page draws the game HUD frame from hudModules).
  * Compact/align keep their single pseudo-slot.
  */
-function currentSlot(): OverlaySlot {
-    if (clickThrough && !alignMode) {
+function currentSlot(offscreen = false): OverlaySlot {
+    if (offscreen || (clickThrough && !alignMode)) {
         return { id: 'slot-0', originX: 0, originY: 0, ...lockedSlotIds(hudLayout, hudModules), mode: 'locked' };
     }
     return {
@@ -1889,19 +1952,25 @@ function currentSlot(): OverlaySlot {
  * module (the same panel twice on screen).
  */
 export function overlaySlotFor(webContentsId: number): {
+    gameClient: Electron.Rectangle | null;
     slot: OverlaySlot | null;
     displayWidth: number;
     displayHeight: number;
 } {
     const display = overlayDisplay();
-    const isOverlay =
-        windowHasWebContents(overlayWin, webContentsId) ||
-        windowHasWebContents(osrWin, webContentsId);
+    const offscreen = windowHasWebContents(osrWin, webContentsId);
+    const isOverlay = offscreen || windowHasWebContents(overlayWin, webContentsId);
     return {
-        slot: isOverlay ? currentSlot() : null,
+        slot: isOverlay ? currentSlot(offscreen) : null,
+        gameClient: clientViewport(display),
         displayWidth: display.bounds.width,
         displayHeight: display.bounds.height,
     };
+}
+
+let dashboardMeta: ((meta: object) => void) | undefined;
+export function setDashboardMetaHandler(handler: (meta: object) => void): void {
+    dashboardMeta = handler;
 }
 
 export function broadcastOverlayMeta(): void {
@@ -1909,7 +1978,8 @@ export function broadcastOverlayMeta(): void {
     const win = native ? osrWin : overlayWin;
     if (!win || win.isDestroyed()) return;
     const display = overlayDisplay();
-    win.webContents.send('overlay-meta', {
+    const meta = {
+        gameClient: clientViewport(display),
         visible: native
             ? !userHidden && (nativeSurface?.isShown() ?? false)
             : !userHidden && win.isVisible(),
@@ -1931,7 +2001,16 @@ export function broadcastOverlayMeta(): void {
         displayHeight: display.bounds.height,
         slot: currentSlot(),
         version: app.getVersion(),
-    });
+    };
+    win.webContents.send('overlay-meta', meta);
+    dashboardMeta?.({ calibration, clickThrough, hudScale, mapScale, viewport: meta.gameClient ?? display.bounds });
+    // Keep the hidden presenter calibrated without ever painting the align toolbar into it.
+    if (!native && osrWin && !osrWin.isDestroyed()) {
+        osrWin.webContents.send('overlay-meta', {
+            ...meta, alignMode: false, clickThrough: true,
+            slot: currentSlot(true),
+        });
+    }
 }
 
 /**

@@ -65,7 +65,8 @@ import {
   normalizeHudLayout,
   type HudLayout,
 } from './hudLayout';
-import { computeLeagueGeometry, FRAME_FIT_PERCENTAGES, frameFit } from './leagueGeometry';
+import { computeLeagueGeometry, FRAME_FIT_PERCENTAGES, frameFit, type GameViewport } from './leagueGeometry';
+import { gameHudSkinRects } from './gameHudSkin';
 import bundledMayhem from '../data/mayhem/bundle.json';
 import {
   adjustBuildForMayhem,
@@ -339,7 +340,7 @@ function NudgeGroup({
       <span className="text-[11px] uppercase tracking-wider opacity-70 mr-1">{label}</span>
       <select className="bg-zinc-900 text-xs text-white" aria-label={`${label} frame size`} value={fit}
         onChange={(event) => onNudge('fit', Number(event.target.value))}>
-        {FRAME_FIT_PERCENTAGES.map((size) => <option key={size} value={size}>{size}%</option>)}
+        {FRAME_FIT_PERCENTAGES.map((size) => <option key={size} value={size}>{size ? `${size}%` : 'Auto'}</option>)}
       </select>
       <button type="button" className="hud-nudge-btn" onClick={() => onNudge('dx', -2)}>←</button>
       <button type="button" className="hud-nudge-btn" onClick={() => onNudge('dx', 2)}>→</button>
@@ -482,7 +483,7 @@ export const OverlayApp: React.FC = () => {
     vw: typeof window !== 'undefined' ? window.innerWidth : 1920,
     vh: typeof window !== 'undefined' ? window.innerHeight : 1080,
   }));
-  const [displaySize, setDisplaySize] = useState({ w: 1920, h: 1080 });
+  const [gameClient, setGameClient] = useState<GameViewport | null>(null);
   const [slot, setSlot] = useState<{
     id: string;
     originX: number;
@@ -642,6 +643,7 @@ export const OverlayApp: React.FC = () => {
         overlayTextScale?: number;
         calibration?: OverlayCalibration;
         gameWidth?: number;
+        gameClient?: GameViewport | null;
         gameHeight?: number;
         hudModules?: unknown;
         hudLayout?: unknown;
@@ -661,12 +663,10 @@ export const OverlayApp: React.FC = () => {
       };
       if (meta.pet) setPetPreference(normalizePet(meta.pet));
       if (typeof meta.version === 'string') setAppVersion(meta.version);
-      if (typeof meta.displayWidth === 'number' && typeof meta.displayHeight === 'number') {
-        setDisplaySize({ w: meta.displayWidth, h: meta.displayHeight });
-      }
+      if (meta.gameClient !== undefined) setGameClient(meta.gameClient);
       if (meta.slot) setSlot(meta.slot);
-      if (typeof meta.clickThrough === 'boolean') setClickThrough(meta.clickThrough);
-      if (typeof meta.alignMode === 'boolean') setAlignMode(meta.alignMode);
+      if (typeof meta.clickThrough === 'boolean') setClickThrough(meta.slot?.mode === 'locked' || meta.clickThrough);
+      if (typeof meta.alignMode === 'boolean') setAlignMode(meta.slot?.mode !== 'locked' && meta.alignMode);
       if (typeof meta.hudScale === 'number') setHudScale(meta.hudScale);
       if (typeof meta.mapScale === 'number') setMapScale(meta.mapScale);
       if (typeof meta.chromeColor === 'string') setChromeColor(meta.chromeColor);
@@ -706,10 +706,14 @@ export const OverlayApp: React.FC = () => {
       }
     });
 
-    const unsubMeta = window.electronAPI.onOverlayMeta?.((payload) => applyMeta(payload));
+    let receivedMeta = false;
+    const unsubMeta = window.electronAPI.onOverlayMeta?.((payload) => {
+      receivedMeta = true;
+      applyMeta(payload);
+    });
 
     window.electronAPI.getOverlayStatus?.().then((res) => {
-      if (!res?.success) return;
+      if (!res?.success || receivedMeta) return;
       applyMeta(res);
     });
 
@@ -1074,7 +1078,7 @@ export const OverlayApp: React.FC = () => {
         if (res?.success && typeof res.clickThrough === 'boolean') {
           setClickThrough(res.clickThrough);
         }
-        setAlignMode(false);
+        if (res?.success) setAlignMode(false);
       })
       .catch((error) => console.error('Unable to change overlay mode:', error));
   };
@@ -1114,15 +1118,16 @@ export const OverlayApp: React.FC = () => {
   const gameGeo = useMemo(
     () =>
       computeLeagueGeometry({
-        vw: slot?.mode === 'locked' ? displaySize.w : viewport.vw,
-        vh: slot?.mode === 'locked' ? displaySize.h : viewport.vh,
+        ...viewport,
+        client: slot?.mode === 'compact' ? null : gameClient,
         hudScale,
         mapScale,
         gameWidth,
         gameHeight,
       }),
-    [viewport, displaySize, slot, hudScale, mapScale, gameWidth, gameHeight]
+    [viewport, gameClient, slot, hudScale, mapScale, gameWidth, gameHeight]
   );
+  const frames = useMemo(() => gameHudSkinRects({ geo: gameGeo, calibration }), [gameGeo, calibration]);
 
   const paintGeo = useMemo(() => {
     if (!slot || slot.mode !== 'locked') return gameGeo;
@@ -1389,10 +1394,10 @@ export const OverlayApp: React.FC = () => {
       minWidth: 0,
     };
     const anchorTop = paintGeo.offsetY + visionAnchor.y * paintGeo.gameViewH;
-    const bottomOverflow = Math.max(0, anchorTop + visionStackHeight - paintGeo.vh);
+    const bottomOverflow = Math.max(0, anchorTop + visionStackHeight - (paintGeo.offsetY + paintGeo.gameViewH));
     return {
       ...base,
-      top: Math.max(0, anchorTop - bottomOverflow),
+      top: Math.max(paintGeo.offsetY, anchorTop - bottomOverflow),
       ...stack,
     };
   }, [visionAnchor, paintGeo, visionStackHeight]);
@@ -1729,16 +1734,13 @@ export const OverlayApp: React.FC = () => {
           }}
         >
       <ChromeGameHud
-        hudScale={Number.isFinite(hudScale) ? hudScale : 20}
-        mapScale={Number.isFinite(mapScale) ? mapScale : 33}
+        geo={gameGeo}
+        frames={frames}
         // Not slot-gated: the locked slot never lists frames (lockedSlotIds), so
         // gating on it kept the game HUD frame off in every real match.
         enabled={showFrames}
         chromeColor={chromeColor}
-        calibration={calibration}
         showGuides={alignMode}
-        gameWidth={gameWidth}
-        gameHeight={gameHeight}
       />
 
       {inMayhem && state.mayhemOcrHint && !showMayhem ? (
@@ -1782,8 +1784,9 @@ export const OverlayApp: React.FC = () => {
           Sync LoL
         </button>
         <span className="px-1 text-[11px] tracking-wider text-zinc-300">
-          {gameGeo.refW}×{gameGeo.refH} · HUD size is limited by space beside the map.
-          {gameGeo.offsetX > 2 || gameGeo.offsetY > 2 ? ` · Letterbox ${gameGeo.offsetX}×${gameGeo.offsetY}` : ''}
+          {gameClient ? 'Game' : 'Display'} {gameGeo.gameViewW}×{gameGeo.gameViewH} logical px · Config {gameGeo.refW}×{gameGeo.refH}
+          {frames.hudLimited && ' · HUD reduced to clear the map'}
+          {frames.mapLimited && ' · Map reduced to fit the viewport'}
         </span>
       </div>
       )}

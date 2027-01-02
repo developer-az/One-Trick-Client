@@ -2,21 +2,17 @@
  * verify:game-hud-skin — the skin drawn around League's bottom-centre HUD
  * cluster (health/mana, abilities, summoners, items).
  *
- *   1. geometry: the ability rect reproduces ChromeGameHud's frame math, the
- *      health strip sits directly above it, the surround contains both and
- *      stays inside the game view and clear of the minimap, and no decorative
- *      piece enters the interior of the cluster — across 4 resolutions x 6 HUD
- *      scales x 3 map scales plus letterbox/pillarbox;
+ *   1. shared client anchors, photo references, manual presets and DPI;
  *   2. component source: skin only when live (not align mode), aria-hidden,
- *      reuses HudSkinOrnaments, no observers or layout reads;
+ *      no observers or layout reads;
  *   3. CSS: a block per skin, static paint only, transparent frame;
- *   4. wiring: OverlayApp gate unchanged, frames default off, script wired.
+ *   4. wiring: OverlayApp gate unchanged, frames default on, script wired.
  *
  * Run: npx --yes tsx scripts/verify/verify_game_hud_skin.ts
  */
 import fs from 'node:fs';
-import { computeLeagueGeometry, frameFit } from '../../src/overlay/leagueGeometry';
-import { gameHudSkinPieces, gameHudSkinRects, type Rect } from '../../src/overlay/gameHudSkin';
+import { computeLeagueGeometry, frameFit, migrateFrameFit } from '../../src/overlay/leagueGeometry';
+import { gameHudSkinRects, type Rect } from '../../src/overlay/gameHudSkin';
 import { HUD_SKIN_IDS } from '../../src/overlay/hudSkins';
 import { DEFAULT_HUD_MODULES } from '../../src/overlay/hudModules';
 
@@ -45,16 +41,41 @@ console.log('--- 1. geometry ---');
   const geo = computeLeagueGeometry({ vw: 1920, vh: 1080, hudScale: 20, mapScale: 33 });
   const cal = { ability: { dx: 6, dy: -2, dw: 10, dh: 4 }, minimap: { dx: 0, dy: 0, dw: 0, dh: 0 } };
   const r = gameHudSkinRects({ geo, calibration: cal });
-  const fresh = gameHudSkinRects({ geo });
-  ok(fresh.minimap.width === 426 && fresh.ability.width === 1036 && fresh.ability.height === 164,
-    'first launch at 1080p doubles the map and fits the HUD beside it');
-  ok(frameFit(cal.minimap) === 200 && frameFit(cal.ability) === 100, 'legacy zeroes upgrade; legacy nudges retain original scale');
+  const photo = gameHudSkinRects({ geo: computeLeagueGeometry({ vw: 2000, vh: 1500,
+    client: { x: 0, y: 130, width: 2000, height: 1170 } }) });
+  ok(bottom(photo.ability) === 1300 && bottom(photo.minimap) === 1300 && right(photo.minimap) === 2000,
+    'angled laptop reference: use the game bottom, not the canvas or a presumed letterbox');
+  ok(Math.abs(photo.ability.top - 1180) < 10 && Math.abs(photo.ability.left - 720) < 15 &&
+    Math.abs(right(photo.ability) - 1316) < 15, 'mapped top meets the buff row: keep centre open, exclude side stats');
+  const mapped = gameHudSkinRects({ geo });
+  ok(mapped.ability.left === 708 && right(mapped.ability) === 1242 && mapped.ability.top === 963,
+    'PlayerFrame and InventoryRegion use the bottom centre anchor and clip below the client');
+  ok(mapped.minimap.left === 1641 && mapped.minimap.top === 800 && mapped.minimap.width === 279 &&
+    mapped.minimap.height === 280, 'MinimapFrame uses 310×311 at 1200 source height');
+  for (const x of [545, 619, 693, 767]) {
+    const k = 0.9 * (0.66 + 0.34 * 0.2);
+    const spell = { left: 960 + (x - 800) * k, top: 1080 - 146 * k, width: 64 * k, height: 64 * k };
+    ok(spell.left > mapped.ability.left && right(spell) < right(mapped.ability) &&
+      spell.top > mapped.ability.top && bottom(spell) < bottom(mapped.ability), `spell at ${x} stays inside the clear area`);
+  }
+  const saved = { ability: { ...cal.minimap, fit: 100 }, minimap: { ...cal.minimap, fit: 150 } };
+  const laptop = computeLeagueGeometry({ vw: 1536, vh: 864, gameWidth: 1920, gameHeight: 1080 });
+  const manual = gameHudSkinRects({ geo: laptop, calibration: saved });
+  ok(manual.minimap.width === 255 && manual.ability.height === 80 && !manual.hudLimited,
+    '125% DPI: 100/150 presets at 20/33 reproduce the 255 logical px map and 80px HUD height');
+  const nudged = gameHudSkinRects({ geo, calibration: { ...saved, ability: { ...saved.ability, dw: -24, dh: -20 } } });
+  ok(nudged.ability.width === 608 && nudged.ability.height === 80, '608×80 is possible with saved nudges, never forced');
+  const legacy = { ...cal.minimap, fit: 200 };
+  ok(migrateFrameFit(legacy, false) === 0 && migrateFrameFit(legacy, true) === 200 &&
+    migrateFrameFit({ ...legacy, dx: 2 }, false) === 200 && migrateFrameFit(saved.minimap, false) === 150,
+    'migrate only untouched old defaults and retain new manual choices');
+  ok(frameFit(cal.minimap) === 0 && frameFit(cal.ability) === 100, 'legacy zeroes upgrade; legacy nudges retain original scale');
   ok(frameFit({ ...cal.minimap, fit: 100 }) === 100 && frameFit({ ...cal.ability, fit: 125 }) === 125,
     'explicit saved fit wins over both defaults and legacy nudges');
-  const w = Math.max(40, geo.abilityW + 10);
-  const h = Math.max(24, geo.abilityH + 4);
+  const w = 632 + 10;
+  const h = 100 + 4;
   const cssLeft = geo.offsetX + geo.gameViewW / 2 + 6; // translateX(-50%) centre
-  const cssBottom = geo.displayBottomInset + geo.abilityBottomPad - 2;
+  const cssBottom = geo.displayBottomInset - 2;
   ok(r.ability.width === w && r.ability.height === h, 'ability size matches ChromeGameHud');
   ok(Math.abs(r.ability.left - (cssLeft - w / 2)) < 0.01, 'ability left matches ChromeGameHud centre - w/2');
   ok(Math.abs(geo.vh - bottom(r.ability) - cssBottom) < 0.01, 'ability bottom matches ChromeGameHud');
@@ -81,34 +102,15 @@ for (const [vw, vh, gw, gh] of RES) {
       const tag = `${vw}x${vh}${gw ? ` game ${gw}x${gh}` : ''} hud${hudScale} map${mapScale}`;
       const geo = computeLeagueGeometry({ vw, vh, hudScale, mapScale, gameWidth: gw, gameHeight: gh });
       const r = gameHudSkinRects({ geo });
-      const original = { dx: 0, dy: 0, dw: 0, dh: 0, fit: 100 };
-      const small = gameHudSkinRects({ geo, calibration: { ability: original, minimap: original } });
-      ok(r.minimap.height === r.minimap.width && (mapScale === 100 || r.minimap.width === geo.mapSize * 2),
-        `${tag}: default map stays square and doubles when space permits`, true);
-      ok(right(small.minimap) === right(r.minimap) && bottom(small.minimap) === bottom(r.minimap),
-        `${tag}: default fit preserves map anchors`, true);
-      if (hudScale === 20 && mapScale === 33 && geo.gameViewW / geo.gameViewH > 1.7) {
-        const largeHud = gameHudSkinRects({ geo, calibration: { minimap: original } });
-        ok(largeHud.ability.width === geo.abilityW * 2 && largeHud.ability.height === geo.abilityH * 2 &&
-          r.ability.width > small.ability.width, `${tag}: default HUD grows up to 200%`, true);
-      }
-      const { ability: a, health: hl, surround: o, minimap: m } = r;
-      for (const [name, rect] of Object.entries({ a, hl, o, m }) as Array<[string, Rect]>) {
+      const { ability: a, minimap: m } = r;
+      ok(Math.abs(m.height - m.width) <= Math.ceil(vh / 800) && right(m) === vw && bottom(a) === vh && bottom(m) === vh,
+        `${tag}: full viewport fallback, flush to both edges`, true);
+      ok(r.hudLimited === (a.width < geo.abilityW) && r.mapLimited === (m.width < geo.mapSize),
+        `${tag}: show only active limits`, true);
+      for (const [name, rect] of Object.entries({ a, m }) as Array<[string, Rect]>) {
         ok(rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && right(rect) <= vw && bottom(rect) <= vh, `${tag}: ${name} on screen`, true);
       }
-      ok(bottom(hl) <= a.top && a.top - bottom(hl) <= Math.ceil(4 * geo.s) + 1, `${tag}: health directly above ability`, true);
-      ok(hl.width <= a.width && hl.left >= a.left && right(hl) <= right(a), `${tag}: health no wider than ability`, true);
-      ok(o.left <= a.left && right(o) >= right(a) && o.top <= hl.top && bottom(o) >= bottom(a) - 0.5, `${tag}: surround contains cluster`, true);
-      ok(o.left >= geo.offsetX && right(o) <= geo.offsetX + geo.gameViewW, `${tag}: surround inside game view (no letterbox bleed)`, true);
-      ok(o.top >= geo.offsetY && bottom(o) <= geo.offsetY + geo.gameViewH, `${tag}: surround inside game view vertically`, true);
-      ok(!overlaps(o, m), `${tag}: surround clear of minimap`, true);
-      const pieces = gameHudSkinPieces(r, geo.s);
-      ok(pieces.some((p) => p.kind === 'plate-l') && pieces.some((p) => p.kind === 'plate-r'), `${tag}: side plates drawn`, true);
-      for (const p of pieces) {
-        const abs: Rect = { ...p.rect, left: p.rect.left + o.left, top: p.rect.top + o.top };
-        ok(!overlaps(abs, a) && !overlaps(abs, hl), `${tag}: ${p.kind} stays out of the cluster interior`, true);
-        ok(abs.left >= o.left - 0.5 && right(abs) <= right(o) + 0.5 && abs.top >= o.top - 0.5 && bottom(abs) <= bottom(o) + 0.5, `${tag}: ${p.kind} inside surround`, true);
-      }
+      ok(!overlaps(a, m) && right(a) + a.width * .01 + 2 <= m.left, `${tag}: shoulders clear of minimap`, true);
     }
   }
 }
@@ -117,7 +119,7 @@ ok(failures === 0, `geometry holds across ${combos} resolution/HUD/map combinati
 console.log('--- 2. component source ---');
 const HUD_TSX = read('src/overlay/ChromeGameHud.tsx');
 ok(/\{!showGuides && <GameHudSkin /.test(HUD_TSX), 'skin renders only when not in align mode');
-ok(HUD_TSX.includes('<HudSkinOrnaments'), 'skin reuses HudSkinOrnaments');
+ok(HUD_TSX.includes('<Sigil') && !HUD_TSX.includes('ghs-health'), 'open shoulder art without raised health outline');
 ok(HUD_TSX.includes('useHudSkinChrome()'), 'skin reads the existing skin context');
 ok(/className="game-hud-skin"[\s\S]{0,80}aria-hidden/.test(HUD_TSX), 'skin is aria-hidden');
 ok(HUD_TSX.includes('chrome-frame-ability'), 'ability anchor box still rendered (handoff check)');

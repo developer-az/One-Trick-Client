@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0-beta.11
+
+- **Lock overlay:** Fixed a window switch that could bring the alignment window back over the game and duplicate tips. The native presenter now repaints the full frame on relock.
+- **HUD fit:** Auto uses League’s layout anchors and the measured game window, falling back to the display if measurement fails. The toolbar and dashboard share calibration. Manual percentages and nudges carry over, except that Beta 10’s 200% with no nudges is indistinguishable from its default and switches to Auto. You can select 200% again.
+- All seven skins have new artwork around the HUD and minimap. This build also includes Beta 10’s Mayhem capture changes, queue detection and searchable augment lists.
+
+### Windows test
+
+1. In a match, open **Align frames**. Try HUD 100% and map 150%, then click **Lock overlay** directly. **Done aligning** returns to the movable panel.
+2. Check that the frames stay against the bottom edge and each tip appears once. Alt-tab back, reopen Align and check the saved sizes. Try Auto separately.
+3. If a frame shifts, include before/after screenshots, Windows display scaling, League resolution and display mode. Live Windows and mixed-DPI behavior still need confirmation. Non-default minimap scaling is approximate; use **Sync LoL** after moving or resizing the game window.
+
 ## 1.8.0-beta.10
 
 - Untouched HUD and minimap frames now start at 200%. The HUD fits beside the map. Existing custom sizes and manual adjustments carry over. In Overlay, use **Refresh overlay** to reread League settings, or **Align frames** during a match to adjust the fit.

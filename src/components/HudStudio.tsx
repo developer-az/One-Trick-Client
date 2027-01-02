@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { getCatalog } from '../catalog/client';
 import { HudStudioCanvas } from '../overlay/HudStudioCanvas';
+import type { HudSkin, HudSkinSettings } from '../overlay/hudSkins';
 import {
   HUD_LAYOUT_PRESETS,
   normalizeHudLayout,
@@ -28,7 +29,10 @@ export const HudStudio: React.FC<{
   hudScale: number;
   mapScale: number;
   calibration?: OverlayCalibration;
-}> = ({ layout, onLayoutChange, chromeColor, hudScale, mapScale, calibration }) => {
+  viewport?: { width: number; height: number };
+  skin?: HudSkin;
+  skinSettings?: HudSkinSettings;
+}> = ({ layout, onLayoutChange, chromeColor, hudScale, mapScale, calibration, viewport, skin, skinSettings }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const catalog = getCatalog();
   const sampleChamps = useMemo(() => (catalog?.champions || []).slice(0, 8), [catalog]);
@@ -106,6 +110,10 @@ export const HudStudio: React.FC<{
 
       <div className="hud-studio-wrap">
         <HudStudioCanvas
+          width={viewport?.width}
+          height={viewport?.height}
+          skin={skin}
+          skinSettings={skinSettings}
           calibration={calibration}
           layout={layout}
           onChange={commit}

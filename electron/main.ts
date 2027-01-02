@@ -75,6 +75,7 @@ import {
     resetCalibration,
     getGameResolution,
     broadcastOverlayMeta,
+    setDashboardMetaHandler,
     broadcastMayhemBundleUpdate,
     overlaySlotFor,
     setOverlayHold,
@@ -520,6 +521,7 @@ app.on('will-quit', () => {
 
 app.whenReady().then(() => {
     if (!primaryInstance) return;
+    setDashboardMetaHandler(meta => sendToDashboard('overlay-meta', meta));
     createWindow();
     // Overlay is created only when a match starts (see game-monitor) —
     // avoid a permanent fullscreen transparent window sitting idle.

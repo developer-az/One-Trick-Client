@@ -10,7 +10,7 @@
 // reverse (the overlay URL logic is duplicated here on purpose to avoid a
 // require cycle with overlay-window.ts).
 
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import { spawn, type ChildProcess } from 'child_process';
 import net from 'net';
 import path from 'path';
@@ -308,9 +308,11 @@ class NativeSurface implements NativeSurfaceHandle {
         width: number;
         height: number;
     } {
+        // A neighbouring monitor's origin depends on the DPI of the screens before it.
+        const origin = process.platform === 'win32' ? screen.dipToScreenPoint({ x: rect.x, y: rect.y }) : rect;
         return {
-            x: Math.round(rect.x * this.scaleFactor),
-            y: Math.round(rect.y * this.scaleFactor),
+            x: origin.x,
+            y: origin.y,
             width: Math.round(rect.width * this.scaleFactor),
             height: Math.round(rect.height * this.scaleFactor),
         };
@@ -640,7 +642,9 @@ class NativeSurface implements NativeSurfaceHandle {
         this.lastValidatedFrame = frame;
         // The dirty rect is already in physical pixels of this bitmap; ship
         // exactly that sub-rectangle so the presenter pastes it at (x, y).
-        const cropped = cropDirtyRect(bytes, frame.width, frame.height, dirtyRect);
+        const cropped = cropDirtyRect(bytes, frame.width, frame.height, this.needsFullFrame
+            ? { x: 0, y: 0, width: frame.width, height: frame.height }
+            : dirtyRect);
         if (!cropped) {
             // Corrupt bitmap or empty rect — never send a broken frame.
             this.framesDropped++;
@@ -653,10 +657,9 @@ class NativeSurface implements NativeSurfaceHandle {
         }
         this.frames++;
         this.lastFrameAt = Date.now();
-        if (this.needsFullFrame) {
-            this.needsFullFrame = false;
-            this.requestFullFrame();
-        }
+        // Show only after the fresh full bitmap has replaced the retained DIB.
+        if (this.needsFullFrame && this.shown) this.send(MSG_SHOW, Buffer.alloc(0));
+        this.needsFullFrame = false;
     }
 
     /** Arm (once) the timer that flushes the throttled paint union at window close. */
@@ -717,7 +720,7 @@ class NativeSurface implements NativeSurfaceHandle {
     show(): void {
         this.shown = true;
         if (this.isLive()) {
-            this.send(MSG_SHOW, Buffer.alloc(0));
+            if (!this.needsFullFrame) this.send(MSG_SHOW, Buffer.alloc(0));
             this.requestFullFrame();
         }
     }
@@ -742,6 +745,13 @@ class NativeSurface implements NativeSurfaceHandle {
 
     setDisplay(display: NativeDisplay): void {
         if (this.destroyed) return;
+        // A queued crop or cached bitmap from the previous surface cannot
+        // erase old rails when relocking or switching DPI.
+        this.lastFrame = null;
+        this.lastValidatedFrame = null;
+        this.paintThrottle.reset();
+        this.schedulePaintFlush();
+        this.needsFullFrame = true;
         this.display = { ...display };
         this.scaleFactor = display.scaleFactor || 1;
         const bounds = { x: display.x, y: display.y, width: display.width, height: display.height };
@@ -967,6 +977,8 @@ class NativeSurface implements NativeSurfaceHandle {
 /** Create the offscreen renderer window (synchronous; the presenter attaches after). */
 export function createOsrWindow(display: NativeDisplay): BrowserWindow {
     const osrWin = new BrowserWindow({
+        enableLargerThanScreen: true,
+        useContentSize: true,
         width: Math.max(1, Math.round(display.width)),
         height: Math.max(1, Math.round(display.height)),
         x: Math.round(display.x),

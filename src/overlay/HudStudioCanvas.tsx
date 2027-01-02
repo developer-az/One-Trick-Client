@@ -17,7 +17,8 @@ import {
   type HudElement,
   type HudLayout,
 } from './hudLayout';
-import { computeLeagueGeometry, frameFit } from './leagueGeometry';
+import { computeLeagueGeometry } from './leagueGeometry';
+import { GameHudSkin, Sigil } from './ChromeGameHud';
 import { gameHudSkinRects } from './gameHudSkin';
 import { StickerMark } from './OverlayStickers';
 
@@ -39,7 +40,8 @@ function studioPinStyle(
   geo: ReturnType<typeof computeLeagueGeometry>
 ) {
   const style = layoutStyle(el, geo);
-  const horizontalRoom = Math.max(72, (1 - el.x) * geo.gameViewW - 10);
+  const fromRight = el.anchor === 'tr' || el.anchor === 'br';
+  const horizontalRoom = Math.max(72, (fromRight ? el.x : 1 - el.x) * geo.gameViewW - 10);
   return { ...style, maxWidth: horizontalRoom };
 }
 
@@ -170,8 +172,8 @@ export const HudStudioCanvas: React.FC<{
   mapScale = 33,
   calibration,
   editable = true,
-  width = 960,
-  height = 540,
+  width = 1920,
+  height = 1080,
   minStageWidth = 280,
   skin = 'gothic',
   skinSettings = DEFAULT_HUD_SKIN_SETTINGS,
@@ -203,12 +205,9 @@ export const HudStudioCanvas: React.FC<{
     [box.w, box.h, hudScale, mapScale]
   );
 
-  // Preview relative fit. Fine nudges belong to the live display's pixel grid.
-  const frame = (fit?: number) => ({ dx: 0, dy: 0, dw: 0, dh: 0, fit });
-  const { ability, minimap } = gameHudSkinRects({
-    geo,
-    calibration: { ability: frame(frameFit(calibration?.ability)), minimap: frame(frameFit(calibration?.minimap)) },
-  });
+  // Compute on the live pixel grid first, including nudges and space limits.
+  const frames = gameHudSkinRects({ geo: computeLeagueGeometry({ vw: width, vh: height, hudScale, mapScale }), calibration });
+  const { ability, minimap } = frames;
 
   const moveTo = (id: string, kind: 'module' | 'sticker', x: number, y: number) => {
     if (!onChange) return;
@@ -318,56 +317,42 @@ export const HudStudioCanvas: React.FC<{
         <div
           className="chrome-frame-box"
           style={{
-            right: geo.displayRightInset + 16,
-            top: geo.offsetY + 10,
+            right: geo.displayRightInset + 8,
+            top: geo.offsetY + 2,
             pointerEvents: 'none',
           }}
         >
-          <div className="flex items-center gap-2 rounded border border-white/10 bg-black/60 px-2.5 py-1 font-mono text-[10px] text-zinc-400">
+          <div className="flex items-center gap-2 rounded bg-black/60 px-2 font-mono text-[9px] text-zinc-400">
             <span className="text-white font-semibold">14 vs 11</span>
             <span className="opacity-40">|</span>
             <span>12:45</span>
           </div>
         </div>
 
-        {/* Ability HUD reference frame */}
-        <div
-          className="chrome-frame-box chrome-frame-guide"
-          style={ability}
-        >
-          <div className="absolute inset-0 flex flex-col justify-end p-2 pointer-events-none opacity-80">
-            <div className="h-1.5 w-full bg-emerald-500/30 rounded-full mb-1" />
-            <div className="h-1 w-full bg-blue-500/30 rounded-full mb-2" />
-            <div className="flex items-center justify-center gap-1.5">
-              {['Q', 'W', 'E', 'R'].map((spell) => (
-                <div
-                  key={spell}
-                  className="h-6 w-6 rounded border border-white/20 bg-black/70 flex items-center justify-center font-mono text-[9px] text-zinc-300"
-                >
+        <div className="absolute top-0 left-0 origin-top-left pointer-events-none"
+          style={{ width, height, transform: `scale(${box.w / width}, ${box.h / height})` }}>
+          <GameHudSkin frames={frames} skin={skin} ornaments={skinValues.hudSkinOrnaments} />
+          <div className="chrome-frame-box bg-slate-950/80 border border-white/20" style={ability}>
+            <div className="absolute left-[4%] top-[12%] flex h-[48%] w-[92%] items-center justify-around">
+              <div className="h-full aspect-square rounded-full bg-teal-700 border-2 border-amber-200/70" />
+              {['Q', 'W', 'E', 'R', 'D', 'F'].map(spell => (
+                <div key={spell} style={{ fontSize: ability.height * .23 }}
+                  className="grid place-items-center h-[85%] aspect-square rounded border border-white/40 bg-sky-900 text-white">
                   {spell}
                 </div>
               ))}
-              <div className="h-6 w-6 rounded border border-white/20 bg-black/70 flex items-center justify-center font-mono text-[8px] text-zinc-400">
-                D
-              </div>
-              <div className="h-6 w-6 rounded border border-white/20 bg-black/70 flex items-center justify-center font-mono text-[8px] text-zinc-400">
-                F
-              </div>
             </div>
+            <div className="absolute left-[17%] bottom-[22%] h-[10%] w-[72%] bg-emerald-500/80" />
+            <div className="absolute left-[17%] bottom-[8%] h-[9%] w-[64%] bg-blue-500/80" />
           </div>
-        </div>
-
-        {/* Minimap reference frame */}
-        <div
-          className="chrome-frame-box chrome-frame-guide chrome-frame-guide-map"
-          style={minimap}
-        >
-          <img
-            src="https://ddragon.leagueoflegends.com/cdn/15.1.1/img/map/map11.png"
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover opacity-70 pointer-events-none"
-          />
-          <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-emerald-300/25" />
+          <div className="chrome-frame-box ghs-map" style={minimap}>
+            <img
+              src="https://ddragon.leagueoflegends.com/cdn/15.1.1/img/map/map11.png"
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover opacity-70 pointer-events-none"
+            />
+            {skinValues.hudSkinOrnaments && <Sigil skin={skin} />}
+          </div>
         </div>
 
         {/* Real Overlay Modules Pins */}
@@ -385,7 +370,7 @@ export const HudStudioCanvas: React.FC<{
               onKeyDown={onPinKeyDown(el.id)}
             >
               <HudSkinOrnaments skin={skin} ornaments={skinValues.hudSkinOrnaments} />
-              {renderStudioModuleContent(el.id as HudModuleId)}
+              {box.w < 760 ? HUD_MODULE_LABELS[el.id as HudModuleId] : renderStudioModuleContent(el.id as HudModuleId)}
             </button>
           ))}
 
@@ -431,6 +416,7 @@ export const HudSkinPreview: React.FC<{
       }}
       aria-hidden
     >
+      {values.hudSkinOrnaments && <><Sigil skin={skin} /><Sigil skin={skin} /></>}
       <div className="ov-panel ov-panel-accent">
         <HudSkinOrnaments skin={skin} ornaments={values.hudSkinOrnaments} />
         <div className="hud-chrome-header">

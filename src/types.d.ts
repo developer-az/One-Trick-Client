@@ -293,6 +293,9 @@ declare global {
                 hudLayout?: unknown;
                 hudSkin?: HudSkinSettings;
                 calibration?: OverlayCalibration;
+                gameClient?: { x: number; y: number; width: number; height: number } | null;
+                displayWidth?: number;
+                displayHeight?: number;
                 gameWidth?: number;
                 gameHeight?: number;
                 version?: string;

@@ -66,13 +66,13 @@ export const HUD_SKIN_LABELS: Record<HudSkinChoice, string> = {
 /** One line per skin for the settings cards. */
 export const HUD_SKIN_HINTS: Record<HudSkinChoice, string> = {
   auto: 'Follows the champion’s class: assassin, mage, tank, support, marksman, fighter.',
-  gothic: 'Ink panels with chrome corner brackets — the shipped look.',
-  bloodmoon: 'Sharp chamfered corners, thin blood hairlines, blade-tip marks.',
-  arcane: 'Rune-ring corners over a double inner hairline.',
-  ironclad: 'Heavier riveted frame with a stepped header plate.',
-  warden: 'Soft rounded frame with leaf filigree sprigs.',
-  hunter: 'Crosshair corners and range ticks along the header.',
-  vanguard: 'Bevelled corners under a shield-crest header emblem.',
+  gothic: 'Amethyst set in pointed brass arches.',
+  bloodmoon: 'A scarlet crescent and swept blades.',
+  arcane: 'A cyan prism in violet orbital rings.',
+  ironclad: 'Steel plates with copper inlays.',
+  warden: 'Jade leaves with gold veins.',
+  hunter: 'Lime arrowheads on a silver bow.',
+  vanguard: 'A winged sapphire shield edged in gold.',
 };
 
 /** Champion class a skin is themed for (for the settings cards). */

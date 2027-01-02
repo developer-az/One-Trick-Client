@@ -47,6 +47,7 @@ const MODULE_INFO: Record<HudModuleId, { title: string; hint: string }> = {
 };
 
 interface OverlayControls {
+  viewport?: { width: number; height: number };
   calibration: OverlayCalibration;
   visible: boolean;
   clickThrough: boolean;
@@ -87,6 +88,7 @@ function useOverlayControls() {
         visible: res.visible,
         clickThrough: res.clickThrough,
         calibration: res.calibration ?? s.calibration,
+        viewport: res.gameClient ?? (res.displayWidth && res.displayHeight ? { width: res.displayWidth, height: res.displayHeight } : undefined),
         hudScale: res.hudScale,
         mapScale: typeof res.mapScale === 'number' ? res.mapScale : s.mapScale,
         chromeColor: res.chromeColor || s.chromeColor,
@@ -98,12 +100,15 @@ function useOverlayControls() {
     });
     const unsubVis = api.onOverlayVisibilityChanged?.((p) => patch({ visible: p.visible }));
     const syncFit = () => void api.getOverlayStatus?.().then(res => {
-      if (res?.calibration) patch({ calibration: res.calibration });
+      if (res?.calibration) patch({ calibration: res.calibration, viewport: res.gameClient ??
+        (res.displayWidth && res.displayHeight ? { width: res.displayWidth, height: res.displayHeight } : undefined) });
     });
     window.addEventListener('focus', syncFit);
     const unsubMeta = api.onOverlayMeta?.((payload) => {
-      const meta = payload as Partial<{ clickThrough: boolean; hudScale: number; mapScale: number; chromeColor: string; overlayTextScale: number; hudModules: unknown; hudLayout: unknown; hudSkin: unknown }>;
+      const meta = payload as Partial<OverlayControls & { hudModules: unknown; hudLayout: unknown }>;
       const next: Partial<OverlayControls> = {};
+      if (meta.viewport) next.viewport = meta.viewport;
+      if (meta.calibration) next.calibration = meta.calibration;
       if (typeof meta.clickThrough === 'boolean') next.clickThrough = meta.clickThrough;
       if (typeof meta.hudScale === 'number') next.hudScale = meta.hudScale;
       if (typeof meta.mapScale === 'number') next.mapScale = meta.mapScale;
@@ -307,7 +312,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
         <Card>
           <CardHeader
             title="Match League's interface"
-            sub="New frames start at 200%. The HUD stops short of the map. Use Align frames in a match for fine adjustments."
+            sub="Auto sizes frames to the game window. Percentages use the original manual scale. Use Align frames in a match for fine adjustments."
             action={
               isDesktop ? (
                 <div className="flex flex-wrap gap-2">
@@ -340,7 +345,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
                 {target === 'ability' ? 'HUD frame size' : 'Map frame size'}
                 <select className="ot-input mt-1" value={frameFit(state.calibration[target])}
                   onChange={event => void setFit(target, Number(event.target.value))}>
-                  {FRAME_FIT_PERCENTAGES.map(size => <option key={size} value={size}>{size}%</option>)}
+                  {FRAME_FIT_PERCENTAGES.map(size => <option key={size} value={size}>{size ? `${size}%` : 'Auto'}</option>)}
                 </select>
               </label>
             ))}
@@ -420,7 +425,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
                   type="button"
                   aria-pressed={active}
                   onClick={() => setSkin({ hudSkin: choice })}
-                  className={`text-left rounded-[var(--ot-radius)] border p-2 transition-colors duration-150 ${
+                  className={`flex flex-col text-left rounded-[var(--ot-radius)] border p-2 transition-colors duration-150 ${
                     active
                       ? 'border-[var(--ot-border-bright)] bg-[var(--ot-surface-2)]'
                       : 'border-[var(--ot-border)] bg-[var(--ot-surface)]'
@@ -483,6 +488,8 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
             <div className="text-xs ot-faint uppercase tracking-wide mb-2">Live HUD stage · {HUD_SKIN_LABELS[previewSkin]}</div>
             <div className="hud-studio-wrap">
               <HudStudioCanvas
+                width={state.viewport?.width}
+                height={state.viewport?.height}
                 calibration={state.calibration}
                 layout={state.layout}
                 editable={false}
@@ -505,6 +512,9 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
 
         <div className="lg:col-span-2 ot-studio-embed">
           <HudStudio
+            viewport={state.viewport}
+            skin={previewSkin}
+            skinSettings={state.hudSkin}
             calibration={state.calibration}
             layout={state.layout}
             onLayoutChange={setLayout}

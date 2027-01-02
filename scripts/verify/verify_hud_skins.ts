@@ -193,7 +193,7 @@ ok(
   WINDOW_TS.includes('hudSkin') && WINDOW_TS.includes('overlay-settings.json'),
   'overlay-window.ts persists the skin with the overlay settings file'
 );
-ok(/hudSkin,\s*\n\s*overlayBackend: backend,/.test(WINDOW_TS), 'the settings write includes hudSkin');
+ok(/function writeSettingsNow[\s\S]*?JSON.stringify\(\{[^}]*\bhudSkin,/.test(WINDOW_TS), 'the settings write includes hudSkin');
 ok(/hudSkin = normalizeHudSkinSettings\(settings\.hudSkin\)/.test(WINDOW_TS), 'the settings load restores hudSkin');
 ok(/export function setHudSkin/.test(WINDOW_TS), 'overlay-window.ts exports setHudSkin');
 ok(/export function getHudSkin/.test(WINDOW_TS), 'overlay-window.ts exports getHudSkin');
