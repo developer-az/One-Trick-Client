@@ -138,6 +138,9 @@ export const OverlayMayhemPanel: React.FC<{
         {waitingForDeath ? (
           <div className="hud-chrome-meta !text-[11px] mt-1.5">Opens again at the next augment</div>
         ) : null}
+        <a href="https://arammayhem.com/data/" target="_blank" rel="noreferrer" className="block text-[11px] text-[var(--ov-text-2)]">
+          Data: arammayhem.com
+        </a>
       </div>
     </div>
   );

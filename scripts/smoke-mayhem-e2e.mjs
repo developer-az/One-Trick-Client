@@ -10,15 +10,10 @@
  * Every check below pins a failure that shipped before (docs/ai/HANDOFF.md):
  *   ranked  R1 bottom-centre HUD skin + minimap frame drawn in a live match
  *           (never drawn before 1.8.0-beta.1), summoner rail drawn with it
- *   mayhem  M4 a roll left on disk by a killed process never shows (2026-11-28)
- *           M2 the roll on screen is read and named with no key press
- *              and no "Could not verify" warning (test.34-36)
- *           -- the items rail stays up next to the augment panel (test.31)
- *              and is not covered by it (2026-11-29 screenshot run)
- *           M3 after the pick (cursor on a card, cards gone) the panel clears
- *              (test.31) and the clicked card is recorded as owned
- *           -- the capture trusted the game window (owner=true), so the
- *              clear above was earned by real frames, not a timeout
+ *   mayhem  G1 no stale/live augment panel appears in a public Mayhem build
+ *           G2 an on-screen augment roll is not captured or named (live OCR
+ *              and current-roll ranking are gated off in public builds)
+ *           G3 no live Mayhem OCR/pick log lines are written
  *
  * Windows only; takes the foreground for ~2 minutes and keeps the display on.
  *   node scripts/smoke-mayhem-e2e.mjs [--exe release/win-unpacked/OneTrick.exe]
@@ -307,8 +302,8 @@ async function ranked() {
 
 // ---- mayhem ---------------------------------------------------------------
 async function mayhem() {
-  console.log('--- ARAM Mayhem match ---');
-  // A roll left on disk by a process that died mid-match.
+  console.log('--- ARAM Mayhem match (static pre-game guide only; live OCR gated off) ---');
+  // A stale roll file from older builds must not reviving a live augment panel.
   const stale = bundle.augments.filter((a) => !expectedIds.includes(a.id)).slice(0, 3);
   fs.writeFileSync(path.join(userData, 'mayhem-owned.json'), JSON.stringify({ roll: stale.map((a) => a.id), picksTaken: 0, owned: [] }));
   const since = new Date().toISOString();
@@ -317,48 +312,28 @@ async function mayhem() {
   ok(!!inMatch, `the app entered the mock Mayhem match and mounted the HUD${inMatch ? ` (${inMatch.ms} ms)` : ''}`);
   ok(!!inMatch?.state.skin, 'R1: the bottom-centre HUD skin is drawn in Mayhem too');
 
-  let staleSeen = null;
+  let livePanelSeen = null;
   for (let i = 0; i < 8; i++) {
     const s = await readHud();
-    if (s?.panel) staleSeen = s.text;
+    if (s?.panel || /Augments ·|Could not verify|Cannot verify/i.test(s?.text || '')) livePanelSeen = s.text;
     await sleep(400);
   }
-  ok(!staleSeen, `M4: no augment panel before a roll is on screen${staleSeen ? ` (saw: ${staleSeen.slice(0, 100)})` : ''}`);
+  ok(!livePanelSeen, `G1: no stale/live augment panel in a public Mayhem build${livePanelSeen ? ` (saw: ${livePanelSeen.slice(0, 100)})` : ''}`);
   await screenshot('2-mayhem-before-roll');
 
+  // Put a readable three-card roll on screen. The gated public build must not
+  // capture it, not name its cards and not log an OCR frame or a pick.
   fs.writeFileSync(control, rollImage);
-  const rolled = await waitFor('the augment panel', 20000, (s) => expectedNames.every((name) => s.text.includes(name)));
-  ok(!!rolled, `M2: the panel names the on-screen roll (${expectedNames.join(', ')}) with no key press${rolled ? ` (${rolled.ms} ms)` : ''}`);
-  if (rolled) {
-    console.log(`  panel: ${rolled.state.text.slice(0, 160)}`);
-    ok(!/Could not verify|Cannot verify/i.test(rolled.state.text), 'M2: no "Could not verify" warning on a readable roll');
-    ok(/Items /.test(rolled.state.text), 'the items rail stays up next to the augment panel');
-    // Found in the first screenshot run (2026-11-29): the taller panel covered the rail.
-    ok(rolled.state.panelCoversItems?.covers === false, `the augment panel does not cover the items rail (${JSON.stringify(rolled.state.panelCoversItems)})`);
-  }
-  await sleep(800);
-  const rollLuma = await screenshot('3-mayhem-roll-panel');
-  ok(rollLuma > 3, `the roll screenshot is not black (mean luma ${rollLuma})`);
-
-  // The player clicks the middle card (x = 0.50 on this fixture); the screen closes.
-  const pickedId = expectedIds[1];
-  setCursor(0.5, 0.45);
-  await sleep(300);
-  fs.writeFileSync(control, plainImage);
-  const cleared = await waitFor('the panel to clear', 15000, (s) => !s.panel);
-  ok(!!cleared, `M3: the augment panel clears after the pick${cleared ? ` (${cleared.ms} ms)` : ''}`);
-  await sleep(800);
-  await screenshot('4-mayhem-after-pick');
+  await sleep(9000);
+  const afterRoll = await readHud();
+  ok(!!afterRoll && !afterRoll.panel, 'G2: showing augment cards does not open an augment panel');
+  ok(!!afterRoll && !expectedNames.some((name) => afterRoll.text.includes(name)), 'G2: the on-screen augment names are not read into the HUD');
+  await screenshot('3-mayhem-roll-static-only');
 
   const lines = logSince(since);
-  ok(lines.some((l) => /ocr-target .*exe=League of Legends .*owner=true/.test(l)), 'the capture trusted the game window (owner=true)');
-  ok(lines.some((l) => /mayhem-frame reason=cards-matched .*decision=accept/.test(l)), 'an accepted OCR frame is logged for this roll');
+  const ocrLines = lines.filter((l) => /ocr-target|mayhem-frame|mayhem-augment-pick|mayhem-cards-gone|ocr-poll-error/.test(l));
+  ok(ocrLines.length === 0, `G3: no live Mayhem OCR frame/pick log lines (${ocrLines.length} found)`);
   await checkOpggRail(since, 'Pyke|Mid|aram');
-  const pick = lines.find((l) => /mayhem-augment-pick /.test(l));
-  ok(!!pick, `M3: the pick was recorded${pick ? `: ${pick.slice(25, 140)}` : ''}`);
-  ok(!!pick && new RegExp(`id=${pickedId}\\b`).test(pick), `M3: the clicked card (${pickedId}) is the one recorded as owned`);
-  const owned = JSON.parse(fs.readFileSync(path.join(userData, 'mayhem-owned.json'), 'utf8'));
-  ok(Array.isArray(owned.owned) && owned.owned.includes(pickedId), `M3: ${pickedId} is saved as owned (${JSON.stringify(owned.owned)})`);
   stopAll();
 }
 

@@ -74,6 +74,10 @@ Status: implemented and gate-verified off-device (full verify suite, lint, typec
 Acceptance: kill every OneTrick.exe first, run this build (title must read "One Trick · TEST BUILD $Label"), play one full match.
 Pass = overlay visible at match end, and %APPDATA%\One Trick\logs\presenter.log shows exactly ONE 'created' line between match-start and match-end, with no 'destroy' line in between and frames flowing.
 Auto-clipping unavailable in this build (no ffmpeg). Recorder unchanged, not included.
+
+Compliance caveat: Riot Developer Portal registration/audit is documented in docs/compliance/ but NOT submitted; live Mayhem OCR/current-roll reading is disabled in public builds. The pending status is also shown in Profile → About, the Mayhem guide and the website. Not a Riot-approved release.
+
+Windows smoke caveat: UNVERIFIED — node scripts/smoke-mayhem-e2e.mjs was not run for this build (no Windows host in the build environment). Before publishing, run it on Windows with the screen on and confirm the ranked section and the Mayhem static-only checks pass: no augment panel/names and no live OCR/pick log lines when the roll fixture is displayed. See docs/verification-windows-smoke-static-mayhem.md.
 "@
 
 if ($NotesFile -and (Test-Path $NotesFile)) { $notes = Get-Content $NotesFile -Raw }

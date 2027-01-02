@@ -1,3 +1,4 @@
+import { RiotRegistrationNotice } from '../../../src/components/RiotNotices'
 import { DocsLayout } from '../components/DocsLayout'
 import { REPO_URL, RELEASES_URL } from '../lib/release'
 import { siteHref } from '../lib/site'
@@ -41,9 +42,16 @@ export function AboutPage() {
 
       <h2>Is this a Riot product?</h2>
       <p>
-        No. One Trick is an unofficial fan tool. It is not endorsed by Riot Games and does not reflect the views of
-        Riot Games or anyone officially involved in producing League of Legends. League of Legends and Riot Games are
-        trademarks or registered trademarks of Riot Games, Inc.
+        No. One Trick is an independent fan project. See the <a href="#riot-notices">Riot notices below</a>.
+      </p>
+      <RiotRegistrationNotice />
+      <h2>Where does Mayhem data come from?</h2>
+      <p>
+        <a href="https://arammayhem.com/data/">Data: arammayhem.com</a> ·{' '}
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> for the bundled global snapshot.
+        The 1.8.0 guide also requests champion stats, builds and editorial combos from
+        arammayhem.com when you select a champion between matches. Those on-demand results are
+        third-party data, not part of the CC BY 4.0 dataset, and reflect a limited sample.
       </p>
     </DocsLayout>
   )

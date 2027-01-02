@@ -273,6 +273,14 @@ MIT — see [LICENSE](LICENSE).
 
 **Built for one-tricks**
 
-*One Trick is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing League of Legends. League of Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc.*
+[Data: arammayhem.com](https://arammayhem.com/data/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the bundled global snapshot. Between matches, selecting a champion sends its ID to [arammayhem.com](https://arammayhem.com/) for builds, skill order, augment stats and editorial combos. Those separate on-demand results are third-party data, are not part of the CC BY 4.0 dataset, cover a limited sample, and are cached in memory for five minutes.
+
+Riot Developer Portal registration and support ticket are prepared but not submitted. One Trick has not been reviewed or approved by Riot Games.
+
+One Trick isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+One Trick is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc
+
+One Trick was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
 
 </div>

@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "patch": "26.24",
+    "statsDate": "2027-01-01",
+    "source": "https://arammayhem.com/build/",
+    "attribution": "Data: arammayhem.com",
+    "note": "Build-block metadata only: unchangedSince dates, item names, and Riot skill-order recommendation. Pick and outcome rates are intentionally omitted pending reuse-license confirmation."
+  },
+  "champions": {
+    "Ashe": {
+      "name": "Ashe",
+      "unchangedSince": {
+        "starting": "2027-01-01",
+        "boots": "2027-01-01",
+        "core": "2026-09-12",
+        "late": "2026-09-12"
+      },
+      "blocks": {
+        "starting": [
+          "B. F. Sword"
+        ],
+        "boots": [
+          "Ionian Boots of Lucidity"
+        ],
+        "core": [],
+        "late": []
+      },
+      "sixItemSets": [
+        {
+          "kinds": [
+            "ap"
+          ],
+          "items": [
+            "Malignance",
+            "Cryptbloom",
+            "Ionian Boots of Lucidity",
+            "Imperial Mandate",
+            "Horizon Focus",
+            "Axiom Arc"
+          ]
+        },
+        {
+          "kinds": [
+            "ad"
+          ],
+          "items": [
+            "Berserker's Greaves",
+            "Infinity Edge",
+            "Yun Tal Wildarrows",
+            "Lord Dominik's Regards",
+            "Runaan's Hurricane",
+            "Blade of The Ruined King"
+          ]
+        }
+      ],
+      "skillOrder": {
+        "patch": "26.24",
+        "max": [
+          "W",
+          "Q",
+          "E"
+        ],
+        "first": [
+          "Q",
+          "W",
+          "E",
+          "W"
+        ]
+      }
+    },
+    "Brand": {
+      "name": "Brand",
+      "unchangedSince": {
+        "starting": "2027-01-01",
+        "boots": "2027-01-01",
+        "core": "2026-08-30",
+        "late": "2026-08-30"
+      },
+      "blocks": {
+        "starting": [
+          "Lost Chapter"
+        ],
+        "boots": [
+          "Sorcerer's Shoes"
+        ],
+        "core": [
+          "Blackfire Torch",
+          "Liandry's Torment",
+          "Rylai's Crystal Scepter"
+        ],
+        "late": []
+      },
+      "sixItemSets": [
+        {
+          "kinds": [
+            "ap"
+          ],
+          "items": [
+            "Blackfire Torch",
+            "Sorcerer's Shoes",
+            "Rabadon's Deathcap",
+            "Rylai's Crystal Scepter",
+            "Shadowflame",
+            "Liandry's Torment"
+          ]
+        }
+      ],
+      "skillOrder": {
+        "patch": "26.24",
+        "max": [
+          "W",
+          "E",
+          "Q"
+        ],
+        "first": [
+          "Q",
+          "W",
+          "E",
+          "W"
+        ]
+      }
+    },
+    "TahmKench": {
+      "name": "Tahm Kench",
+      "unchangedSince": {
+        "starting": "2027-01-01",
+        "boots": "2027-01-01",
+        "core": "2026-08-30",
+        "late": "2026-08-30"
+      },
+      "blocks": {
+        "starting": [
+          "Giant's Belt",
+          "Ruby Crystal"
+        ],
+        "boots": [
+          "Mercury's Treads"
+        ],
+        "core": [
+          "Heartsteel",
+          "Warmog's Armor",
+          "Unending Despair"
+        ],
+        "late": []
+      },
+      "sixItemSets": [
+        {
+          "kinds": [
+            "tank"
+          ],
+          "items": [
+            "Unending Despair",
+            "Spirit Visage",
+            "Thornmail",
+            "Warmog's Armor",
+            "Heartsteel",
+            "Jak'Sho, The Protean"
+          ]
+        },
+        {
+          "kinds": [
+            "ap"
+          ],
+          "items": [
+            "Dusk and Dawn",
+            "Warmog's Armor",
+            "Heartsteel",
+            "Rabadon's Deathcap",
+            "Riftmaker",
+            "Shadowflame"
+          ]
+        }
+      ],
+      "skillOrder": {
+        "patch": "26.24",
+        "max": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "first": [
+          "Q",
+          "W",
+          "E",
+          "Q"
+        ]
+      }
+    },
+    "Yasuo": {
+      "name": "Yasuo",
+      "unchangedSince": {
+        "starting": "2027-01-01",
+        "boots": "2027-01-01",
+        "core": "2026-08-30",
+        "late": "2026-08-30"
+      },
+      "blocks": {
+        "starting": [
+          "Long Sword",
+          "B. F. Sword",
+          "Scout's Slingshot"
+        ],
+        "boots": [
+          "Berserker's Greaves"
+        ],
+        "core": [
+          "Rite of Ruin",
+          "Blade of The Ruined King",
+          "Death's Dance"
+        ],
+        "late": []
+      },
+      "sixItemSets": [
+        {
+          "kinds": [
+            "ad"
+          ],
+          "items": [
+            "Rite of Ruin",
+            "Berserker's Greaves",
+            "Infinity Edge",
+            "Yun Tal Wildarrows",
+            "Blade of The Ruined King",
+            "Death's Dance"
+          ]
+        }
+      ],
+      "skillOrder": {
+        "patch": "26.24",
+        "max": [
+          "Q",
+          "E",
+          "W"
+        ],
+        "first": [
+          "Q",
+          "W",
+          "E",
+          "Q"
+        ]
+      }
+    },
+    "Sona": {
+      "name": "Sona",
+      "unchangedSince": {
+        "starting": "2027-01-01",
+        "boots": "2027-01-01",
+        "core": "2026-08-30",
+        "late": "2026-08-30"
+      },
+      "blocks": {
+        "starting": [
+          "Tear of the Goddess",
+          "Bandleglass Mirror"
+        ],
+        "boots": [
+          "Ionian Boots of Lucidity"
+        ],
+        "core": [
+          "Moonstone Renewer",
+          "Whispering Circlet",
+          "Ardent Censer"
+        ],
+        "late": []
+      },
+      "sixItemSets": [
+        {
+          "kinds": [
+            "support"
+          ],
+          "items": [
+            "Diadem of Songs",
+            "Redemption",
+            "Ardent Censer",
+            "Staff of Flowing Water",
+            "Moonstone Renewer",
+            "Dawncore"
+          ]
+        }
+      ],
+      "skillOrder": {
+        "patch": "26.24",
+        "max": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "first": [
+          "Q",
+          "W",
+          "E",
+          "Q"
+        ]
+      }
+    }
+  }
+}

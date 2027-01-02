@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { warmCatalog } from '../../src/catalog/client.ts'
 import { ChromeMark } from './components/ChromeMark'
+import { SiteFooter } from './components/SiteFooter'
 import { HudStudioCanvas } from '../../src/overlay/HudStudioCanvas.tsx'
 import {
   HUD_LAYOUT_PRESETS,
@@ -329,6 +330,7 @@ export function StudioApp() {
             </div>
           </div>
         </main>
+        <SiteFooter />
       </div>
     </>
   )

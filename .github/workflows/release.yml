@@ -270,7 +270,12 @@ jobs:
           makeLatest: ${{ !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'test') }}
           name: One Trick ${{ github.ref_name }}
           body: |
-            **One Trick ${{ github.ref_name }}** — production release.
+            **One Trick ${{ github.ref_name }}** — stable production release.
+
+            ### Important caveats
+            - **Riot registration pending:** The Riot Developer Portal registration and Developer Relations support ticket are **PREPARED — NOT SUBMITTED**. Riot has not reviewed or approved this build. Written guidance on ARAM: Mayhem augment scope, pick-rate/editorial labels, static pre-game overlay boundaries and LCU endpoints is still pending. Do not treat this release or the project as Riot-approved.
+            - **Windows packaged smoke unverified:** The packaged Windows smoke (`npm run smoke:e2e` / `node scripts/smoke-mayhem-e2e.mjs`) was not run for this build. It must pass on Windows with the screen on before relying on the static-only Mayhem behavior. See `docs/verification-windows-smoke-static-mayhem.md`.
+            - **Third-party `/mcp` data:** Selecting a champion in the pre-game guide sends its champion ID to arammayhem.com on demand. Those `/mcp` results are third-party data, are **not CC BY 4.0** (only the bundled `/data/v1` snapshot is CC BY 4.0), cover a limited sample, and are cached in memory for five minutes. The guide shows no augment win rates, no win-rate-derived scores, no PICK/SKIP calls, and no live offer or owned state.
 
             ### Install
             - Download the **One.Trick zip** from Assets below
@@ -291,14 +296,11 @@ jobs:
             - Main window hides to the tray during matches on purpose — live HUD is the overlay
 
             ### Highlights
-            - **ARAM Mayhem (beta)** — augment OCR + rankings; enable **Mayhem (beta)** in overlay modules for Mayhem queues only
-            - Mayhem HUD shows only when OCR sees augment card names (not during normal SR/ranked play)
-            - **Page Down** scan / **Page Up** dismiss augment overlay in Mayhem
+            - **ARAM: Mayhem pre-game guide** — select a champion between matches for observed item options, six-item sets, Riot skill order, augment appearance rates by rarity and editorial combos. Live Mayhem screen reading (OCR/current-roll augment ranking) is disabled in public builds; the in-game panel no longer reads the current roll.
             - Ranked & SR: summoner timers, gank, vision, buy, jungle/wave cues unchanged; Mayhem off by default
             - Live catalog API so every champion resolves (authored Pyke / Pantheon / Yone stay deep)
             - Empty overlay windows stay off League. Shown panels paint at a low rate so the HUD is not a fullscreen compositor
             - **Clips** on the Performance page. Auto-clip is off until you turn it on. The Windows build includes ffmpeg. A kill, a death, or a Great play saves a video, up to 12 per match
             - HUD studio: drag modules and chrome stickers onto the League HUD / minimap map
-            - Locked overlay uses slim rail windows — not a fullscreen transparent layer over League
             - Next-move cue ranking with a 6s hold / +12 switch margin
           generateReleaseNotes: true

@@ -497,8 +497,24 @@ html:not(.overlay-root) ::selection {
 
 /* ---------- Game art ---------- */
 
+.ot-mayhem a,
+.ot-profile-about a {
+  color: var(--ot-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ot-mayhem a:focus-visible,
+.ot-profile-about a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ot-mayhem .ot-portrait img {
+  object-fit: contain;
+  transform: none;
+}
 .ot-portrait {
   position: relative;
+  display: inline-block;
   flex: none;
   overflow: hidden;
   border-radius: 10px;

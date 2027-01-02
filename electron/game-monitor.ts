@@ -106,6 +106,7 @@ import {
     type MayhemModeSignals,
 } from '../src/logic/mayhem/mode';
 import { planMayhemOcr } from '../src/logic/mayhem/augmentSchedule';
+import { isMayhemLiveOcrEnabled } from '../src/logic/mayhem/liveOcrGate';
 import {
     MAYHEM_SPAWN_PICK_SECONDS,
     computeMayhemPickPhase,
@@ -718,6 +719,10 @@ export function mayhemDismissRouteReason(input: {
  * hidden panel is restored through the same forced fresh scan PageDown runs.
  */
 export function dismissMayhemAugmentPanelFromHotkey(): void {
+    if (!isMayhemLiveOcrEnabled()) {
+        logMayhemHotkeyRoute({ key: 'PageUp', routed: false, reason: 'disabled' });
+        return;
+    }
     // Any ARAM-family game with a panel on screen owns PageUp: a manual
     // PageDown scan can show offers in classic ARAM too. Clearing the panel
     // never enables automatic Mayhem or latches the classic queue.
@@ -776,6 +781,10 @@ export function canDismissMayhemPanel(input: {
 
 /** PageDown in Mayhem: force one screen capture + Windows OCR for augment cards. */
 export async function triggerManualMayhemOcrFromHotkey(): Promise<void> {
+    if (!isMayhemLiveOcrEnabled()) {
+        logMayhemHotkeyRoute({ key: 'PageDown', routed: false, reason: 'disabled' });
+        return;
+    }
     await restoreMayhemAugmentPanelFromHotkey('PageDown');
 }
 
@@ -786,6 +795,10 @@ export async function triggerManualMayhemOcrFromHotkey(): Promise<void> {
  * written over the roll — so PageDown and the PageUp toggle cannot drift apart.
  */
 async function restoreMayhemAugmentPanelFromHotkey(key: MayhemHotkeyKey): Promise<void> {
+    if (!isMayhemLiveOcrEnabled()) {
+        logMayhemHotkeyRoute({ key, routed: false, reason: 'disabled' });
+        return;
+    }
     if (!inGame) {
         logMayhemHotkeyRoute({ key, routed: false, reason: 'not-in-game' });
         return;
@@ -1207,6 +1220,7 @@ function resetMatchSelf(): void {
 }
 
 function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: string | null) {
+    const mayhemLive = isMayhemLiveOcrEnabled();
     const localPlayer = live ? localPlayerOf(live) : null;
     const liveGold = live?.activePlayer?.currentGold;
     const currentGold = typeof liveGold === 'number' && Number.isFinite(liveGold) ? liveGold : null;
@@ -1239,7 +1253,7 @@ function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: 
             })
         );
     }
-    if (shouldSyncMayhemPickPhase(mayhemMode) && live) {
+    if (isMayhemLiveOcrEnabled() && shouldSyncMayhemPickPhase(mayhemMode) && live) {
         syncMayhemPickPhase(live);
     }
     // Lane-based enemy sum tracking is SR-only (ADC/mid bot lane model).
@@ -1348,18 +1362,23 @@ function buildOverlayPayload(live: LiveClientAllGameData | null, gameflowPhase: 
         liveBuild: liveBuildForMatch ?? undefined,
         activePlayerLevel: live?.activePlayer?.level ?? localPlayer?.level ?? 0,
         championStats: live?.activePlayer?.championStats ?? null,
-        mayhemOfferIds: (() => {
-            const merged = mergedMayhemOfferIds(mayhemOfferIds);
-            return merged.length ? merged : undefined;
-        })(),
-        mayhemOwnedIds: getOwnedMayhemAugmentIds(),
-        mayhemAugmentWindow: mayhemAugmentHudShouldShow(),
-        mayhemVerification: mayhemVerificationValue(),
-        mayhemPickHint: mayhemPickPhase.hint,
-        mayhemWaitingForDeath: mayhemPickPhase.waitingForDeath,
-        mayhemAugmentDismissedAt: mayhemAugmentDismissedAt || undefined,
-        mayhemOcrHint: mayhemOcrHintValue(),
-        mayhemOcrFeedbackNonce,
+        // Live augment state is omitted entirely in public builds; only the
+        // static pre-game guide is exposed. Existing unit harnesses still
+        // exercise the legacy reader before the main entry disables it.
+        mayhemOfferIds: mayhemLive
+            ? (() => {
+                  const merged = mergedMayhemOfferIds(mayhemOfferIds);
+                  return merged.length ? merged : undefined;
+              })()
+            : undefined,
+        mayhemOwnedIds: mayhemLive ? getOwnedMayhemAugmentIds() : undefined,
+        mayhemAugmentWindow: mayhemLive ? mayhemAugmentHudShouldShow() : false,
+        mayhemVerification: mayhemLive ? mayhemVerificationValue() : undefined,
+        mayhemPickHint: mayhemLive ? mayhemPickPhase.hint : undefined,
+        mayhemWaitingForDeath: mayhemLive ? mayhemPickPhase.waitingForDeath : undefined,
+        mayhemAugmentDismissedAt: mayhemLive ? mayhemAugmentDismissedAt || undefined : undefined,
+        mayhemOcrHint: mayhemLive ? mayhemOcrHintValue() : undefined,
+        mayhemOcrFeedbackNonce: mayhemLive ? mayhemOcrFeedbackNonce : undefined,
         timestamp: Date.now(),
     };
 
@@ -1661,6 +1680,7 @@ function mayhemManualScanActive(): boolean {
 }
 
 function mayhemAugmentHudShouldShow(): boolean {
+    if (!isMayhemLiveOcrEnabled()) return false;
     const merged = mergedMayhemOfferIds(mayhemOfferIds);
     return isMayhemAugmentHudVisible(merged, mayhemManualScanActive(), {
         consecutiveScans: mayhemOfferScanStreak,
@@ -1953,6 +1973,7 @@ function nextMayhemPollDelayMs(): number {
 }
 
 function startMayhemPoll(): void {
+    if (!isMayhemLiveOcrEnabled()) return;
     const firstPoll = !mayhemPollStartedThisMatch;
     mayhemPollStartedThisMatch = true;
     mayhemLastLevel = 0;
@@ -2004,6 +2025,7 @@ function startMayhemPoll(): void {
 
 /** The manual-scan status (with its per-press nonce) or the black-frame warning. */
 function mayhemOcrHintValue(): string | undefined {
+    if (!isMayhemLiveOcrEnabled()) return undefined;
     if (!mayhemOcrFeedbackHint) {
         return mayhemOcrBlackFrameSeen() ? 'Use borderless for augment detection' : undefined;
     }
@@ -2019,6 +2041,7 @@ function mayhemOcrHintValue(): string | undefined {
 
 /** Force a fresh overlay patch with a visible manual-scan status. */
 function pushMayhemManualFeedback(hint: string): void {
+    if (!isMayhemLiveOcrEnabled()) return;
     mayhemOcrFeedbackNonce += 1;
     mayhemOcrFeedbackHint = hint;
     pushMayhemOverlayPatch();
@@ -2061,6 +2084,7 @@ export function flushPendingMayhemManual(
 }
 
 function pushMayhemOverlayPatch(): void {
+    if (!isMayhemLiveOcrEnabled()) return;
     if (!lastGoodPayload) return;
     const merged = mergedMayhemOfferIds(mayhemOfferIds);
     const payload = {
@@ -2086,10 +2110,12 @@ function pushMayhemOverlayPatch(): void {
 
 /** Dashboard owned/roll edits — push merged offers without waiting for the next live poll. */
 export function notifyMayhemOverlayStateChanged(): void {
+    if (!isMayhemLiveOcrEnabled()) return;
     pushMayhemOverlayPatch();
 }
 
 async function tickMayhemOcr(): Promise<void> {
+    if (!isMayhemLiveOcrEnabled()) return;
     // A real in-game Live Client payload is mandatory before any screen read;
     // `mayhem-likely` alone never opens the camera. Level only throttles cadence.
     const hasLivePayload = inGame && !!lastGoodPayload;
@@ -2323,7 +2349,7 @@ export function clearMayhemOffersForDashboard(): void {
 }
 
 export function getMayhemLiveOfferIds(): string[] {
-    return [...mayhemOfferIds];
+    return isMayhemLiveOcrEnabled() ? [...mayhemOfferIds] : [];
 }
 
 function resetMatchCaches(): void {
@@ -2936,6 +2962,10 @@ function syncMayhemPollForMode(signals: {
     level?: number;
     isDead?: boolean;
 }): void {
+    if (!isMayhemLiveOcrEnabled()) {
+        stopMayhemPoll();
+        return;
+    }
     const signalSet = { ...signals, augmentOffersDetected: mayhemOffersDetected() };
     // Latched discovery is Mayhem even when the queue says 450: mode.ts alone
     // would say `aram`, which used to stop the poll after a pick purged the

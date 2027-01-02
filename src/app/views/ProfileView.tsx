@@ -6,6 +6,7 @@
  * Without a key everything comes from the client, and the card says so.
  */
 import React, { useEffect, useState } from 'react';
+import { RiotNotices, RiotRegistrationNotice } from '../../components/RiotNotices';
 import type { Champion } from '../../logic/pykeLogic';
 import { isDesktop, type DraftState, type LeagueState } from '../hooks';
 import type { ViewId } from '../App';
@@ -265,10 +266,14 @@ export const ProfileView: React.FC<{
 
         <Card>
           <CardHeader title="About" sub="Attribution and third-party licences." />
+          <p className="ot-profile-about">{isDesktop ? 'Desktop' : 'Browser preview'} · Version {appVersion ? `v${appVersion}` : ''}</p>
+          <div className="ot-profile-about"><RiotNotices /></div>
+          <div className="ot-profile-about"><RiotRegistrationNotice /></div>
           <p className="ot-profile-about">
-            {isDesktop ? 'Desktop' : 'Browser preview'} · not endorsed by Riot Games.
+            <a href="https://arammayhem.com/data/" target="_blank" rel="noreferrer" className="underline">Data: arammayhem.com</a>
+            {' · '}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY 4.0</a>
+            {' · '}Bundled global Mayhem snapshot. Champion-specific results come separately from arammayhem.com on demand. Coverage is limited.
           </p>
-          <p className="ot-profile-about">Version {appVersion ? `v${appVersion}` : ''}</p>
           <p className="ot-profile-about">
             Auto-clip plays FFmpeg 6.1.1 as a separate program. That build is GPL-3.0. License and source are in
             THIRD_PARTY_NOTICES.txt.

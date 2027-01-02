@@ -41,8 +41,8 @@ const features = [
     link: 'What you get in champion select',
   },
   {
-    title: 'Zero API keys',
-    body: 'Region, lobby, and draft come from the local League Client API. Nothing to register with Riot or configure.',
+    title: 'No API key needed',
+    body: 'One Trick reads your region, lobby, and draft from the local League Client API. You can use these features without a Riot API key.',
     href: '/about/',
     link: 'About and FAQ',
   },
@@ -75,7 +75,7 @@ export default function App() {
               <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/40 px-3 py-1 text-[11px] font-mono tracking-wider text-zinc-300">
                 <span>WINDOWS</span>
                 <span className="opacity-40">·</span>
-                <span>LEAGUE OF LEGENDS</span>
+                <span>FAN COMPANION</span>
               </div>
               <h1 className="mt-4 font-display text-5xl font-semibold tracking-wide text-white sm:text-6xl lg:text-7xl">
                 One Trick

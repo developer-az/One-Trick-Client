@@ -36,12 +36,12 @@ import { Card, CardHeader, SettingRow, Switch } from '../ui';
 const MODULE_INFO: Record<HudModuleId, { title: string; hint: string }> = {
   sums: { title: 'Summoner timers', hint: 'SR: enemy Flash/ignite by lane. Off on Howling Abyss / ARAM.' },
   gank: { title: 'Gank warning', hint: 'SR: jungle pressure. Hidden on Howling Abyss / ARAM.' },
-  vision: { title: 'Vision', hint: 'SR: lane wards. ARAM Mayhem: augment picks use this slot instead of sweeper hints.' },
+  vision: { title: 'Vision', hint: 'SR: lane wards and sweeper hints. Off on Howling Abyss / ARAM.' },
   buy: { title: 'Next buy', hint: 'The next items left on your build path.' },
   action: { title: 'Next move', hint: 'Short calls for what to do next, ranked by urgency.' },
   mayhem: {
-    title: 'ARAM Mayhem (beta)',
-    hint: 'Mayhem only: OCR on augment cards (Windows). Off by default — enable for ARAM Mayhem queues.',
+    title: 'ARAM Mayhem',
+    hint: 'Live augment reading is disabled in public builds. Use the pre-game Mayhem guide in the dashboard.',
   },
   frames: { title: 'Frames', hint: 'Game HUD + minimap frame/skin: paints the selected HUD skin around the health, mana and ability bar.' },
 };
@@ -394,7 +394,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
         <Card className="lg:col-span-2">
           <CardHeader title="Panels" sub="Turn off anything you don't use. Fewer panels means less drawing over the game." />
           <div className="grid gap-x-4 md:grid-cols-2">
-            {HUD_MODULE_IDS.map((id) => (
+            {HUD_MODULE_IDS.filter((id) => id !== 'mayhem').map((id) => (
               <SettingRow
                 key={id}
                 title={MODULE_INFO[id].title}

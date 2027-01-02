@@ -1,9 +1,9 @@
 import type { LeagueMode } from './mode';
 
 export const MODE_REFERENCE: Record<LeagueMode, [string, string]> = {
-  KIWI: ['ARAM: Mayhem', 'Standard and tournament pools. Page Down scans visible cards; Page Up toggles the panel.'],
-  KIWI_JADE: ['Mayhem Classic-ish', 'Classic champion roster and a separate augment pool. Page Down rescans visible cards.'],
-  CHERRY: ['Arena', 'Arena has its own augment pool. The Mayhem reader stays off.'],
+  KIWI: ['ARAM: Mayhem', 'Augment rounds normally occur at the start and at levels 7, 11 and 15.'],
+  KIWI_JADE: ['Mayhem Classic-ish', 'Classic champion roster and a separate augment pool.'],
+  CHERRY: ['Arena', 'Arena has its own augment pool.'],
   ARAM: ['ARAM', 'Single lane, including Clash and custom games. Standard ARAM has no augment draft.'],
   JADE: ['Classic Rift', 'Classic Rift uses a separate ruleset from Mayhem Classic-ish.'],
   BRAWL: ['Brawl', 'Team health falls with takedowns and minions reaching the opposing base.'],

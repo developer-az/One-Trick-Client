@@ -1,4 +1,5 @@
 import { ChromeMark } from './ChromeMark'
+import { RiotNotices, RiotRegistrationNotice } from '../../../src/components/RiotNotices'
 import { REPO_URL, siteHref } from '../lib/site'
 
 export function SiteFooter() {
@@ -10,10 +11,10 @@ export function SiteFooter() {
           <ChromeMark size={16} className="text-chrome-gold" />
           <span className="font-display text-sm font-medium tracking-[0.14em]">One Trick</span>
         </a>
-        <p className="max-w-md text-xs leading-relaxed text-chrome-dim">
-          Unofficial fan tool. Not affiliated with Riot Games. League of Legends and Riot Games are
-          trademarks of Riot Games, Inc.
-        </p>
+        <div id="riot-notices" className="max-w-3xl text-xs leading-relaxed text-chrome-silver">
+          <RiotNotices />
+          <div className="mt-2"><RiotRegistrationNotice /></div>
+        </div>
         <a href={REPO_URL} className="text-sm text-chrome-dim no-underline hover:text-chrome-bright">
           Source
         </a>

@@ -42,6 +42,7 @@ import {
     isAramFamilyMatchActive,
 } from './game-monitor';
 import { routeHotkey, type HotkeyRoute } from '../src/logic/mayhem/hotkey';
+import { disableMayhemLiveOcr, isMayhemLiveOcrEnabled } from '../src/logic/mayhem/liveOcrGate';
 import { ensureKeyhookBinary } from './ensure-keyhook';
 import { getPlayRecap } from './play-recap';
 import { ensureClipperProbed, getClipperStatus, listSavedClips, saveManualClip, syncAutoClip } from './clipper';
@@ -109,6 +110,10 @@ import { clearRiotKey, getRiotStatus, setRiotKey } from './riot-api';
 
 process.env.DIST = distDir();
 process.env.VITE_PUBLIC = publicDir();
+
+// Public/latest builds expose only the static pre-game Mayhem guide. The legacy
+// live screen-OCR/current-roll reader stays disabled (docs/compliance/riot-developer-portal-record.md).
+disableMayhemLiveOcr();
 
 // Last-chance uncaughtException/unhandledRejection handlers: the known
 // post-match "Object has been destroyed" race is logged and absorbed, any
@@ -360,6 +365,10 @@ function onFlashPrimary(): void {
     const route = hotkeyRoute('PageUp', isCurrentlyInGame(), isAramFamilyMatchActive());
     logHotkey('PageUp', route);
     if (route === 'mayhem-dismiss') {
+        if (!isMayhemLiveOcrEnabled()) {
+            overlayLog('hotkey', { key: 'PageUp', routed: 'disabled' });
+            return;
+        }
         dismissMayhemAugmentPanelFromHotkey();
         return;
     }
@@ -372,6 +381,10 @@ function onFlashSecondary(): void {
     const route = hotkeyRoute('PageDown', isCurrentlyInGame(), isAramFamilyMatchActive());
     logHotkey('PageDown', route);
     if (route === 'mayhem-scan') {
+        if (!isMayhemLiveOcrEnabled()) {
+            overlayLog('hotkey', { key: 'PageDown', routed: 'disabled' });
+            return;
+        }
         void triggerManualMayhemOcrFromHotkey();
         return;
     }
@@ -1025,6 +1038,7 @@ app.whenReady().then(() => {
     });
 
     ipcMain.handle('mayhem-set-owned', async (_event, ids: unknown) => {
+        if (!isMayhemLiveOcrEnabled()) return { success: false, error: 'Mayhem live tracking is disabled' };
         const { setOwnedMayhemAugmentIds } = await import('./mayhem-state');
         const { notifyMayhemOverlayStateChanged } = await import('./game-monitor');
         const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [];
@@ -1034,6 +1048,7 @@ app.whenReady().then(() => {
     });
 
     ipcMain.handle('mayhem-set-roll', async (_event, ids: unknown) => {
+        if (!isMayhemLiveOcrEnabled()) return { success: false, error: 'Mayhem live tracking is disabled' };
         const { setMayhemRollIds } = await import('./mayhem-state');
         const { notifyMayhemOverlayStateChanged } = await import('./game-monitor');
         const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [];
@@ -1043,16 +1058,19 @@ app.whenReady().then(() => {
     });
 
     ipcMain.handle('mayhem-get-owned', async () => {
+        if (!isMayhemLiveOcrEnabled()) return { success: false, error: 'Mayhem live tracking is disabled' };
         const { getOwnedMayhemAugmentIds } = await import('./mayhem-state');
         return { success: true, owned: getOwnedMayhemAugmentIds() };
     });
 
     ipcMain.handle('mayhem-get-roll', async () => {
+        if (!isMayhemLiveOcrEnabled()) return { success: false, error: 'Mayhem live tracking is disabled' };
         const { getMayhemRollIds } = await import('./mayhem-state');
         return { success: true, roll: getMayhemRollIds() };
     });
 
     ipcMain.handle('mayhem-take-augment', async (_event, augmentId: unknown) => {
+        if (!isMayhemLiveOcrEnabled()) return { success: false, error: 'Mayhem live tracking is disabled' };
         const { getOwnedMayhemAugmentIds, setOwnedMayhemAugmentIds, setMayhemPicksTaken, getMayhemRollIds } =
             await import('./mayhem-state');
         const { clearMayhemOffersForDashboard, notifyMayhemOverlayStateChanged, getMayhemLiveOfferIds } =

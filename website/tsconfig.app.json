@@ -33,6 +33,7 @@
   },
   "include": [
     "src",
+    "../src/types.d.ts",
     "../src/catalog/types.ts",
     "../src/catalog/site.ts",
     "../src/catalog/roles.ts",

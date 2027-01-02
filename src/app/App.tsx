@@ -467,13 +467,9 @@ export const App: React.FC = () => {
           />
         ) : null}
         {view === 'mayhem' ? (
-          <MayhemView
-            liveMode={league.mode}
-            inGame={league.inGame}
-            champions={catalog.champions}
-            focusChampion={catalog.champions.find((c) => c.id === profile.championId) || null}
-            onSelectChampion={(c) => selectChampion(c, 'Support')}
-          />
+          league.inGame
+            ? <p className="ot-page ot-muted" role="status">The Mayhem pre-game guide is available between matches.</p>
+            : <MayhemView champions={catalog.champions} />
         ) : null}
         {view === 'stats' ? (
           <StatsView
