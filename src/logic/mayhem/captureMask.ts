@@ -50,11 +50,12 @@ export const MAYHEM_PANEL_TOP_FRAC = 0.26;
  */
 export function mayhemPanelMaskRect(
   displayBounds: { x: number; y: number; width: number; height: number },
-  scaleFactor = 1
+  scaleFactor = 1,
+  panelScale = 1
 ): PhysicalRect {
   const scale = Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1;
-  const width = Math.round(MAYHEM_PANEL_WIDTH_DIP * scale);
-  const height = Math.round(MAYHEM_PANEL_HEIGHT_DIP * scale);
+  const width = Math.round(MAYHEM_PANEL_WIDTH_DIP * scale * panelScale);
+  const height = Math.round(MAYHEM_PANEL_HEIGHT_DIP * scale * panelScale);
   const right =
     Math.round(displayBounds.x * scale) +
     Math.round(displayBounds.width * scale * MAYHEM_PANEL_RIGHT_FRAC);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0-beta.10
+
+- Untouched HUD and minimap frames now start at 200%. The HUD fits beside the map. Existing custom sizes and manual adjustments carry over. In Overlay, use **Refresh overlay** to reread League settings, or **Align frames** during a match to adjust the fit.
+- The Mayhem tab now includes searchable CommunityDragon augment lists for ARAM: Mayhem, Classic-ish and Arena. The in-game panel shows detected cards in screen order with rarity and tags.
+- Mode detection uses the queue first. Loading stats now recognize Mayhem variants, and rotating modes such as Arena, Swarm and URF no longer show standard Rift advice.
+- The backup screen reader keeps card coordinates and masks only the offer area. A backup screenshot cannot confirm a pick.
+- **For testing:** check frame alignment after a resolution change and try Page Down on a visible three- or four-card Mayhem roll. Live Windows capture and mixed-DPI alignment still need in-game testing.
+
 ## 1.8.0-beta.9
 
 - The overlay no longer falls back to the window that disappears about 10 minutes into a match. One Trick saved whichever overlay engine was running into your settings, so a single fallback (or one run of a build without the native setting) made every later beta start on the Chromium overlay, the one that drops out mid-game. The setting is now only saved when you choose an engine yourself, a fallback lasts for that match only (at most twice per session), and Performance shows which engine is drawing the overlay.

@@ -155,7 +155,7 @@ async function main(): Promise<void> {
 
   console.log('--- level 0 unarmed vs level > 0 armed ---');
   ok(mayhemAugmentLevelEdge(0) === null, 'level 0 is unknown: no augment edge');
-  ok(mayhemAugmentLevelEdge(3) === 3, 'level 3 reaches the first augment edge');
+  ok(mayhemAugmentLevelEdge(1) === 1 && mayhemAugmentLevelEdge(3) === 1, 'level 1 and level 3 spawns share the opening augment edge');
   ok(!mayhemAutoOcrWanted({ level: 0, ownedCount: 0, hudVisible: false }), 'level 0 does not arm OCR');
   ok(mayhemAutoOcrWanted({ level: 3, ownedCount: 0, hudVisible: false }), 'level 3 arms OCR');
   ok(

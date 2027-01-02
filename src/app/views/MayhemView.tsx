@@ -7,6 +7,8 @@ import { MAYHEM_MAX_OFFERS } from '../../logic/mayhem/offerLimits';
 import { useMayhemBundle } from '../mayhem/useMayhemBundle';
 import { Badge, Card, CardHeader, EmptyState, Portrait } from '../ui';
 import { LiveBuildCard } from '../LiveBuildCard';
+import { ModeReference } from '../mayhem/ModeReference';
+import type { LeagueMode } from '../../logic/mayhem/mode';
 
 const OWNED_KEY = 'onetrick.mayhem.owned';
 const ROLL_KEY = 'onetrick.mayhem.roll';
@@ -35,10 +37,15 @@ const RarityBadge: React.FC<{ rarity: string }> = ({ rarity }) => {
 };
 
 export const MayhemView: React.FC<{
+  liveMode?: LeagueMode;
+  inGame: boolean;
   champions: Champion[];
   focusChampion: Champion | null;
   onSelectChampion: (c: Champion) => void;
-}> = ({ champions, focusChampion, onSelectChampion }) => {
+}> = ({ champions, focusChampion, onSelectChampion, liveMode, inGame }) => {
+  const [selected, setSelected] = useState<LeagueMode>();
+  const mode = selected ?? liveMode ?? 'KIWI';
+  const mayhem = mode === 'KIWI' || mode === 'KIWI_JADE';
   const { bundle, loading, refreshing, refresh, lastFromNetwork } = useMayhemBundle();
   const [query, setQuery] = useState('');
   const [ownedIds, setOwnedIds] = useState<string[]>(() => loadIds(OWNED_KEY));
@@ -55,7 +62,7 @@ export const MayhemView: React.FC<{
       }
     });
     void api.getMayhemRoll?.().then((res) => {
-      if (res?.success && res.roll?.length) {
+      if (res?.success && Array.isArray(res.roll)) {
         setRollIds(res.roll.slice(0, MAYHEM_MAX_OFFERS));
         saveIds(ROLL_KEY, res.roll.slice(0, MAYHEM_MAX_OFFERS));
       }
@@ -78,14 +85,6 @@ export const MayhemView: React.FC<{
       window.clearInterval(t);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!isDesktop) return;
-    const roll = loadIds(ROLL_KEY);
-    if (roll.length) void window.electronAPI?.setMayhemRoll?.(roll);
-    const owned = loadIds(OWNED_KEY);
-    if (owned.length) void window.electronAPI?.setMayhemOwned?.(owned);
   }, []);
 
   const persistOwned = (ids: string[]) => {
@@ -180,23 +179,24 @@ export const MayhemView: React.FC<{
       <div className="ot-page-header">
         <div>
           <h1 className="ot-page-title ot-orn-title flex flex-wrap items-center gap-2">
-            ARAM Mayhem <Badge tone="gold">Beta</Badge>
+            Mayhem & special modes <Badge tone="gold">Beta</Badge>
           </h1>
           <p className="ot-page-sub">
-            Ranks every augment roll for your champion and the augments you already own. Ranked and classic games are
-            unaffected. Combo lists and pick rates come from{' '}
+            Browsing a mode leaves the live overlay unchanged. Mayhem combo lists and pick rates come from{' '}
             <a href="https://arammayhem.com/data/" className="text-[color:var(--ot-gold)]" target="_blank" rel="noreferrer">
               arammayhem.com
             </a>{' '}
             (CC BY); scores come from synergy and editorial combos, not win rates.
           </p>
         </div>
-        <button type="button" className="ot-btn ot-btn-ghost shrink-0" onClick={() => void refresh()} disabled={refreshing}>
-          {refreshing ? 'Updating…' : 'Refresh data'}
-        </button>
+        {mayhem && <button type="button" className="ot-btn ot-btn-ghost shrink-0" onClick={() => void refresh()} disabled={refreshing}>
+          {refreshing ? 'Updating…' : 'Refresh combos'}
+        </button>}
       </div>
 
-      <p className="text-xs ot-faint mb-4">
+      <ModeReference mode={mode} onChange={setSelected} />
+      {mayhem && (!inGame || !liveMode || mode === liveMode) && <>
+      <p className="text-xs ot-faint my-4">
         Patch {bundle.meta.patch}
         {bundle.meta.statsDate ? ` · stats ${bundle.meta.statsDate}` : ''}
         {loading ? ' · loading…' : ''}
@@ -204,7 +204,7 @@ export const MayhemView: React.FC<{
         {lastFromNetwork === true ? ' · up to date' : ''}
       </p>
 
-      {champion && <LiveBuildCard championId={champion.id} role="Mid" mode="aram" />}
+      {champion && !inGame && mode === 'KIWI' && <LiveBuildCard championId={champion.id} role="Mid" mode="aram" />}
 
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
         <Card>
@@ -281,7 +281,7 @@ export const MayhemView: React.FC<{
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
         <AugmentList
           title="Already owned"
-          sub="Taken this match: levels 3, 7, 11, 15 and headliner extras."
+          sub="Taken this match, including extra selections."
           empty="None yet. Picks are added as you take them."
           augments={ownedAugments}
           onRemove={(id) => removeAugment(id, 'owned')}
@@ -303,7 +303,7 @@ export const MayhemView: React.FC<{
         />
       </div>
 
-      {!champion ? (
+      {!inGame && mode === 'KIWI' && (!champion ? (
         <Card>
           <EmptyState title="Select a champion" body="Choose who you're playing in Mayhem to rank augments." />
         </Card>
@@ -357,7 +357,8 @@ export const MayhemView: React.FC<{
             ))}
           </ol>
         </Card>
-      )}
+      ))}
+      </>}
     </div>
   );
 };

@@ -61,6 +61,10 @@ const VIEW_KEY = 'onetrick.view';
 const VALID_VIEWS: ViewId[] = [...NAV.map((n) => n.id), 'performance', 'profile'];
 
 function loadView(): ViewId {
+  if (import.meta.env.DEV && typeof location !== 'undefined') {
+    const preview = location.hash.slice(1) as ViewId;
+    if (VALID_VIEWS.includes(preview)) return preview;
+  }
   try {
     const v = localStorage.getItem(VIEW_KEY);
     if (v && VALID_VIEWS.includes(v as ViewId)) return v as ViewId;
@@ -464,6 +468,8 @@ export const App: React.FC = () => {
         ) : null}
         {view === 'mayhem' ? (
           <MayhemView
+            liveMode={league.mode}
+            inGame={league.inGame}
             champions={catalog.champions}
             focusChampion={catalog.champions.find((c) => c.id === profile.championId) || null}
             onSelectChampion={(c) => selectChampion(c, 'Support')}

@@ -15,7 +15,7 @@
  * Run: npx --yes tsx scripts/verify/verify_game_hud_skin.ts
  */
 import fs from 'node:fs';
-import { computeLeagueGeometry } from '../../src/overlay/leagueGeometry';
+import { computeLeagueGeometry, frameFit } from '../../src/overlay/leagueGeometry';
 import { gameHudSkinPieces, gameHudSkinRects, type Rect } from '../../src/overlay/gameHudSkin';
 import { HUD_SKIN_IDS } from '../../src/overlay/hudSkins';
 import { DEFAULT_HUD_MODULES } from '../../src/overlay/hudModules';
@@ -45,6 +45,12 @@ console.log('--- 1. geometry ---');
   const geo = computeLeagueGeometry({ vw: 1920, vh: 1080, hudScale: 20, mapScale: 33 });
   const cal = { ability: { dx: 6, dy: -2, dw: 10, dh: 4 }, minimap: { dx: 0, dy: 0, dw: 0, dh: 0 } };
   const r = gameHudSkinRects({ geo, calibration: cal });
+  const fresh = gameHudSkinRects({ geo });
+  ok(fresh.minimap.width === 426 && fresh.ability.width === 1036 && fresh.ability.height === 164,
+    'first launch at 1080p doubles the map and fits the HUD beside it');
+  ok(frameFit(cal.minimap) === 200 && frameFit(cal.ability) === 100, 'legacy zeroes upgrade; legacy nudges retain original scale');
+  ok(frameFit({ ...cal.minimap, fit: 100 }) === 100 && frameFit({ ...cal.ability, fit: 125 }) === 125,
+    'explicit saved fit wins over both defaults and legacy nudges');
   const w = Math.max(40, geo.abilityW + 10);
   const h = Math.max(24, geo.abilityH + 4);
   const cssLeft = geo.offsetX + geo.gameViewW / 2 + 6; // translateX(-50%) centre
@@ -55,6 +61,9 @@ console.log('--- 1. geometry ---');
 }
 
 const RES: Array<[number, number, number?, number?]> = [
+  [800, 600, 800, 600],
+  [1024, 768, 1024, 768],
+  [1280, 720],
   [1366, 768],
   [1920, 1080],
   [2560, 1440],
@@ -72,8 +81,19 @@ for (const [vw, vh, gw, gh] of RES) {
       const tag = `${vw}x${vh}${gw ? ` game ${gw}x${gh}` : ''} hud${hudScale} map${mapScale}`;
       const geo = computeLeagueGeometry({ vw, vh, hudScale, mapScale, gameWidth: gw, gameHeight: gh });
       const r = gameHudSkinRects({ geo });
+      const original = { dx: 0, dy: 0, dw: 0, dh: 0, fit: 100 };
+      const small = gameHudSkinRects({ geo, calibration: { ability: original, minimap: original } });
+      ok(r.minimap.height === r.minimap.width && (mapScale === 100 || r.minimap.width === geo.mapSize * 2),
+        `${tag}: default map stays square and doubles when space permits`, true);
+      ok(right(small.minimap) === right(r.minimap) && bottom(small.minimap) === bottom(r.minimap),
+        `${tag}: default fit preserves map anchors`, true);
+      if (hudScale === 20 && mapScale === 33 && geo.gameViewW / geo.gameViewH > 1.7) {
+        const largeHud = gameHudSkinRects({ geo, calibration: { minimap: original } });
+        ok(largeHud.ability.width === geo.abilityW * 2 && largeHud.ability.height === geo.abilityH * 2 &&
+          r.ability.width > small.ability.width, `${tag}: default HUD grows up to 200%`, true);
+      }
       const { ability: a, health: hl, surround: o, minimap: m } = r;
-      for (const [name, rect] of Object.entries({ a, hl, o }) as Array<[string, Rect]>) {
+      for (const [name, rect] of Object.entries({ a, hl, o, m }) as Array<[string, Rect]>) {
         ok(rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && right(rect) <= vw && bottom(rect) <= vh, `${tag}: ${name} on screen`, true);
       }
       ok(bottom(hl) <= a.top && a.top - bottom(hl) <= Math.ceil(4 * geo.s) + 1, `${tag}: health directly above ability`, true);

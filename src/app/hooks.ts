@@ -6,6 +6,7 @@ import { roleFromLcuPosition } from '../catalog/roles';
 import { ingestChampionCatalog } from '../data/championCatalog';
 import { solveRoles } from '../logic/championPositions';
 import type { Champion } from '../logic/pykeLogic';
+import { leagueMode, type LeagueMode } from '../logic/mayhem/mode';
 import { diskSize, orbitTier, type OrbitTier } from './orbitLayout';
 import {
   genericProfileId,
@@ -68,6 +69,7 @@ export function useCatalog(): { champions: Champion[]; stamp: string; patch: str
 /* ------------------------------------------------------------- league state */
 
 export interface LeagueState {
+  mode?: LeagueMode;
   lcu: LcuStatus | null;
   inGame: boolean;
   /** Overlay reports frozen-clock loading (GameStart / pre-clock). */
@@ -81,6 +83,7 @@ export interface LeagueState {
 }
 
 export function useLeague(): LeagueState {
+  const [mode, setMode] = useState<LeagueMode>();
   const [lcu, setLcu] = useState<LcuStatus | null>(null);
   const [inGame, setInGame] = useState(false);
   const [matchLoading, setMatchLoading] = useState(false);
@@ -100,6 +103,8 @@ export function useLeague(): LeagueState {
     });
     const unsubUpdate = api.onOverlayUpdate?.((payload) => {
       const data = payload as {
+        queueId?: number | null;
+        gameMode?: string | null;
         inGame?: boolean;
         loading?: boolean;
         gameTime?: number;
@@ -108,6 +113,8 @@ export function useLeague(): LeagueState {
         profileHint?: string | null;
         localPlayer?: { championName?: string } | null;
       };
+      if (data.inGame === false && !data.loading) setMode(undefined);
+      else if (data.queueId != null || data.gameMode) setMode(leagueMode(data));
       if (typeof data.inGame === 'boolean') {
         setInGame(data.inGame);
         if (!data.inGame) {
@@ -131,7 +138,7 @@ export function useLeague(): LeagueState {
     };
   }, []);
 
-  return { lcu, inGame, matchLoading, liveGameTime, trustedGameTime, enemySummoners, liveChampionName, liveProfileHint };
+  return { lcu, inGame, mode, matchLoading, liveGameTime, trustedGameTime, enemySummoners, liveChampionName, liveProfileHint };
 }
 
 /* -------------------------------------------------------------------- draft */

@@ -705,12 +705,15 @@ html.overlay-root body {
 
 .hud-overlay-controls {
   --accent: var(--chrome-silver, #d4d8de);
+  width: max-content;
+  max-width: 96vw;
+  justify-content: center;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   padding: 0.35rem 0.55rem;
-  background: rgba(6, 6, 8, 0.62);
+  background: rgba(6, 6, 8, 0.94);
   border: 1px solid rgba(212, 216, 222, 0.35);
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
   font-family: var(--font-mono);
@@ -727,7 +730,9 @@ html.overlay-root body {
 
 .hud-nudge-btn {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 12px;
+  min-width: 24px;
+  min-height: 24px;
   line-height: 1;
   padding: 0.2rem 0.35rem;
   color: var(--chrome-dim, #8a919c);
@@ -833,25 +838,6 @@ html.overlay-root body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
   pointer-events: none;
   padding: 0.35rem;
-}
-
-.chrome-align-banner {
-  position: absolute;
-  top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(960px, 92vw);
-  padding: 0.4rem 0.85rem;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(240, 244, 248, 0.92);
-  background: rgba(0, 0, 0, 0.62);
-  border: 1px solid rgba(212, 216, 222, 0.4);
-  pointer-events: none;
-  z-index: 2;
-  text-align: center;
 }
 
 .chrome-corner-bracket {

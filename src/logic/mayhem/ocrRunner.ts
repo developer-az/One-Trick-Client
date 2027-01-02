@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { parseMayhemOcrOutput } from './ocrOutput';
+import { parseMayhemOcrOutput, type MayhemOcrOutput } from './ocrOutput';
 import { resolveOcrScriptPath } from './ocrScriptPath';
 
 /**
@@ -24,7 +24,11 @@ export function mayhemOcrScriptPath(
 }
 
 /** Run Windows.Media.Ocr on a PNG via mayhem-ocr.ps1 (no screen capture). */
-export function runMayhemOcrOnImageFile(imagePath: string, repoRoot: string): Promise<string> {
+export async function runMayhemOcrOnImageFile(imagePath: string, repoRoot: string): Promise<string> {
+  return (await readMayhemImage(imagePath, repoRoot, false)).text;
+}
+
+export function readMayhemImage(imagePath: string, repoRoot: string, bandImage: boolean): Promise<MayhemOcrOutput> {
   return new Promise((resolve, reject) => {
     const script = mayhemOcrScriptPath(repoRoot);
     if (!fs.existsSync(script)) {
@@ -37,8 +41,8 @@ export function runMayhemOcrOnImageFile(imagePath: string, repoRoot: string): Pr
     }
     const ps = spawn(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-ImagePath', imagePath],
-      { windowsHide: true }
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-ImagePath', imagePath, ...(bandImage ? ['-BandImage'] : [])],
+      { windowsHide: true, timeout: 30_000 }
     );
     let out = '';
     let err = '';
@@ -49,11 +53,11 @@ export function runMayhemOcrOnImageFile(imagePath: string, repoRoot: string): Pr
       err += String(c);
     });
     ps.on('close', (code) => {
-      if (code !== 0 && code !== null) {
+      if (code !== 0) {
         reject(new Error(err.trim() || `OCR exit ${code}`));
         return;
       }
-      resolve(parseMayhemOcrOutput(out).text);
+      resolve(parseMayhemOcrOutput(out));
     });
     ps.on('error', reject);
   });

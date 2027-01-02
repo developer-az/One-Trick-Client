@@ -27,7 +27,8 @@ export const HudStudio: React.FC<{
   chromeColor: string;
   hudScale: number;
   mapScale: number;
-}> = ({ layout, onLayoutChange, chromeColor, hudScale, mapScale }) => {
+  calibration?: OverlayCalibration;
+}> = ({ layout, onLayoutChange, chromeColor, hudScale, mapScale, calibration }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const catalog = getCatalog();
   const sampleChamps = useMemo(() => (catalog?.champions || []).slice(0, 8), [catalog]);
@@ -105,6 +106,7 @@ export const HudStudio: React.FC<{
 
       <div className="hud-studio-wrap">
         <HudStudioCanvas
+          calibration={calibration}
           layout={layout}
           onChange={commit}
           chromeColor={chromeColor}

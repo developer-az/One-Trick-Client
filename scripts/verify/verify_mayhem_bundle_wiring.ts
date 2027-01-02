@@ -77,9 +77,9 @@ console.log('--- renderer: both rank paths use the reactive bundle ---');
 const buildMemo = section(app, '  const build: Build | null = useMemo(() => {', '  const analysis: MatchupAnalysis | null = useMemo(');
 ok(buildMemo.includes('adjustBuildForMayhem(base, state.mayhemOwnedIds || [], mayhemBundle)'), 'build adjustment uses the reactive bundle');
 ok(buildMemo.includes('mayhemBundle,'), 'build adjustment re-runs when the bundle changes');
-const rankMemo = section(app, '  const mayhemRanked = useMemo(() => {', '  // Depend on a 1 Hz tick, not Date.now() at render time:');
-ok(rankMemo.includes('rankMayhemChoices(mayhemChampion, owned, displayMayhemOfferIds, mayhemBundle)'), 'ranking uses the reactive bundle');
-ok(rankMemo.includes('mayhemBundle]'), 'ranking re-runs when the bundle changes');
+const cardsMemo = section(app, '  const mayhemCards = useMemo(() =>', '  // Depend on a 1 Hz tick, not Date.now() at render time:');
+ok(cardsMemo.includes('displayMayhemOfferIds.map') && cardsMemo.includes('mayhemBundle.augments.find'), 'live cards use the reactive bundle in capture order');
+ok(cardsMemo.includes('mayhemBundle]') && !app.includes('rankMayhemChoices'), 'live cards update without ranking the player’s options');
 
 console.log('--- dedicated delivery, not the metadata broadcast ---');
 const sendFn = section(overlayWindow, 'export function broadcastMayhemBundleUpdate', 'interface OverlayUpdatePayload {');
@@ -153,7 +153,7 @@ ok(
 );
 
 console.log('--- renderer keeps and ranks all four cards ---');
-const displaySection = section(app, '  const displayMayhemOfferIds = useMemo(() => {', '  const mayhemRanked = useMemo(() => {');
+const displaySection = section(app, '  const displayMayhemOfferIds = useMemo(() => {', '  const mayhemCards = useMemo(() =>');
 ok(displaySection.length > 0, 'the renderer has a displayed-roll derivation');
 ok(!displaySection.includes('slice(0, 3)'), 'the renderer does not truncate the roll to three cards');
 const fourIds = ['recursion', 'eureka', 'goliath', 'dashing'];

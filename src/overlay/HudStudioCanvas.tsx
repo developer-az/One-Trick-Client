@@ -17,7 +17,8 @@ import {
   type HudElement,
   type HudLayout,
 } from './hudLayout';
-import { computeLeagueGeometry } from './leagueGeometry';
+import { computeLeagueGeometry, frameFit } from './leagueGeometry';
+import { gameHudSkinRects } from './gameHudSkin';
 import { StickerMark } from './OverlayStickers';
 
 function clientToNorm(
@@ -152,6 +153,7 @@ export const HudStudioCanvas: React.FC<{
   chromeColor?: string;
   hudScale?: number;
   mapScale?: number;
+  calibration?: OverlayCalibration;
   editable?: boolean;
   width?: number;
   height?: number;
@@ -166,6 +168,7 @@ export const HudStudioCanvas: React.FC<{
   chromeColor = '#d4d8de',
   hudScale = 20,
   mapScale = 33,
+  calibration,
   editable = true,
   width = 960,
   height = 540,
@@ -200,10 +203,12 @@ export const HudStudioCanvas: React.FC<{
     [box.w, box.h, hudScale, mapScale]
   );
 
-  const abilityWidth = geo.abilityW;
-  const abilityHeight = geo.abilityH;
-  const mapW = geo.mapSize;
-  const mapH = geo.mapSize;
+  // Preview relative fit. Fine nudges belong to the live display's pixel grid.
+  const frame = (fit?: number) => ({ dx: 0, dy: 0, dw: 0, dh: 0, fit });
+  const { ability, minimap } = gameHudSkinRects({
+    geo,
+    calibration: { ability: frame(frameFit(calibration?.ability)), minimap: frame(frameFit(calibration?.minimap)) },
+  });
 
   const moveTo = (id: string, kind: 'module' | 'sticker', x: number, y: number) => {
     if (!onChange) return;
@@ -328,13 +333,7 @@ export const HudStudioCanvas: React.FC<{
         {/* Ability HUD reference frame */}
         <div
           className="chrome-frame-box chrome-frame-guide"
-          style={{
-            left: geo.offsetX + geo.gameViewW / 2,
-            bottom: geo.displayBottomInset + geo.abilityBottomPad,
-            width: abilityWidth,
-            height: abilityHeight,
-            transform: 'translateX(-50%)',
-          }}
+          style={ability}
         >
           <div className="absolute inset-0 flex flex-col justify-end p-2 pointer-events-none opacity-80">
             <div className="h-1.5 w-full bg-emerald-500/30 rounded-full mb-1" />
@@ -361,12 +360,7 @@ export const HudStudioCanvas: React.FC<{
         {/* Minimap reference frame */}
         <div
           className="chrome-frame-box chrome-frame-guide chrome-frame-guide-map"
-          style={{
-            right: geo.displayRightInset + geo.mapPad,
-            bottom: geo.displayBottomInset + geo.mapPad,
-            width: mapW,
-            height: mapH,
-          }}
+          style={minimap}
         >
           <img
             src="https://ddragon.leagueoflegends.com/cdn/15.1.1/img/map/map11.png"

@@ -45,6 +45,11 @@ const fixture: LoadingMatchLike[] = [
   game(99, false, 0, 10, 0), // another champion: never counted
 ];
 const stats = computeLoadingStats(fixture, 555);
+const variants = [2450, 3280, 2450, 2410, 2405, 3240, 720, 420].map(queueId => ({ ...fixture[0], queueId }));
+ok(computeLoadingStats(variants, 555, 3280).games === 3, 'Classic-ish uses its shared custom and regular history');
+ok(computeLoadingStats(variants, 555, 2410).games === 6, 'thin tournament history widens to Mayhem only');
+ok(computeLoadingStats(variants, 555, 720).games === 1, 'ARAM Clash excludes ranked and Mayhem games');
+ok(computeLoadingStats(variants, 555, 1700).games === 0, 'Arena never inherits ranked history');
 ok(stats.games === 5, `only games on the current champion count (games ${stats.games})`);
 ok(stats.winRate === 60, `win % is rounded wins/games (got ${stats.winRate})`);
 ok(stats.streak === 'W2', `streak runs from the newest result (got ${stats.streak})`);

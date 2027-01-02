@@ -2,7 +2,7 @@ import { app, desktopCapturer, nativeImage, screen } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { mayhemFallbackCropRect, maskRectInCapture, mayhemPanelMaskRect } from '../src/logic/mayhem/captureMask';
+import { mayhemFallbackCropRect, maskRectInCapture, mayhemPanelMaskRect, type PhysicalRect } from '../src/logic/mayhem/captureMask';
 import { bestAugmentMatchConfidence } from '../src/logic/mayhem/match';
 import { parseMayhemOcrOutput, type MayhemOcrOutput } from '../src/logic/mayhem/ocrOutput';
 import {
@@ -21,7 +21,7 @@ import {
   type MayhemFrameDecision,
   type MayhemFrameLine,
 } from '../src/logic/mayhem/pipeline';
-import { runMayhemOcrOnImageFile } from '../src/logic/mayhem/ocrRunner';
+import { readMayhemImage } from '../src/logic/mayhem/ocrRunner';
 import { PsScriptWorker } from './ps-worker';
 import type { MayhemAugment } from '../src/logic/mayhem/types';
 import { overlayLog } from './overlay-log';
@@ -135,38 +135,18 @@ function logOcrError(message: string): void {
  * PowerShell path masks inside mayhem-ocr.ps1 from the window it captured; this
  * is the same rect in the fallback image's own pixels.
  */
-function maskFallbackPanel(img: Electron.NativeImage, display: Electron.Display): Electron.NativeImage {
-  try {
-    const scale = display.scaleFactor || 1;
-    const size = img.getSize();
-    const mask = mayhemPanelMaskRect(display.bounds, scale);
-    // The thumbnail starts at the display's own origin, so the screen-space
-    // rect is translated into the capture before it is filled.
-    const local = maskRectInCapture(mask, {
-      x: Math.round(display.bounds.x * scale),
-      y: Math.round(display.bounds.y * scale),
-      width: size.width,
-      height: size.height,
-    });
-    if (!local) return img;
-    const buffer = img.toBitmap();
-    if (buffer.length !== size.width * size.height * 4) return img;
-    const right = Math.min(size.width, local.x + local.width);
-    const bottom = Math.min(size.height, local.y + local.height);
-    for (let y = Math.max(0, local.y); y < bottom; y += 1) {
-      for (let x = Math.max(0, local.x); x < right; x += 1) {
-        const offset = (y * size.width + x) * 4;
-        buffer[offset] = 0;
-        buffer[offset + 1] = 0;
-        buffer[offset + 2] = 0;
-        buffer[offset + 3] = 255;
-      }
-    }
-    const masked = nativeImage.createFromBitmap(buffer, { width: size.width, height: size.height });
-    return masked.isEmpty() ? img : masked;
-  } catch {
-    return img;
+function maskFallbackPanel(img: Electron.NativeImage, local: PhysicalRect | null): Electron.NativeImage | null {
+  if (!local) return img;
+  const size = img.getSize();
+  const buffer = img.toBitmap();
+  if (buffer.length !== size.width * size.height * 4) return null;
+  const black = Buffer.from([0, 0, 0, 255]);
+  for (let y = local.y; y < local.y + local.height; y += 1) {
+    const start = (y * size.width + local.x) * 4;
+    buffer.fill(black, start, start + local.width * 4);
   }
+  const masked = nativeImage.createFromBitmap(buffer, size);
+  return masked.isEmpty() ? null : masked;
 }
 
 /** The hudScale the overlay is currently rendered with, as --overlay-scale. */
@@ -355,24 +335,20 @@ async function captureCenterRegionPng(): Promise<Buffer | null> {
       thumbnailSize: { width, height },
     });
     const displayId = String(display.id);
-    const source =
-      sources.find((s) => s.display_id === displayId) ||
-      sources.find((s) => s.name.toLowerCase().includes('screen')) ||
-      sources[0];
+    const source = sources.find((s) => s.display_id === displayId) ??
+      (sources.length === 1 && !sources[0].display_id ? sources[0] : undefined);
     const img = source?.thumbnail;
     if (!img || img.isEmpty()) return null;
-    // Blank the mayhem panel in the full frame first, then cut the offer band:
-    // the panel is inside the band and its text must not reach the OCR.
-    const masked = maskFallbackPanel(img, display);
-    // Same offer band as the PowerShell capture (0.08/0.18/0.84x0.62): a
-    // wider fallback crop could read UI outside the cards the OCR expects.
-    const crop = mayhemFallbackCropRect(width, height);
-    const cropped = masked.crop({
-      x: crop.x,
-      y: crop.y,
-      width: crop.width,
-      height: crop.height,
-    });
+    // Electron can return a smaller thumbnail than requested. Use its own
+    // coordinates and copy only the offer band into JS for masking.
+    const size = img.getSize();
+    const crop = mayhemFallbackCropRect(size.width, size.height);
+    if (crop.x + crop.width > size.width || crop.y + crop.height > size.height) return null;
+    const mask = mayhemPanelMaskRect(
+      { ...display.bounds, x: 0, y: 0 }, size.width / display.bounds.width, panelScaleForCapture()
+    );
+    const cropped = maskFallbackPanel(img.crop(crop), maskRectInCapture(mask, crop));
+    if (!cropped || cropped.isEmpty()) return null;
     lastCaptureMethod = 'desktop';
     return cropped.toPNG();
   } catch (error) {
@@ -381,11 +357,11 @@ async function captureCenterRegionPng(): Promise<Buffer | null> {
   }
 }
 
-async function runWindowsOcrOnFile(png: Buffer): Promise<string> {
+async function runWindowsOcrOnFile(png: Buffer): Promise<MayhemOcrOutput> {
   const tmp = path.join(os.tmpdir(), `onetrick-mayhem-${Date.now()}.png`);
   fs.writeFileSync(tmp, png);
   try {
-    return await runMayhemOcrOnImageFile(tmp, app.getAppPath());
+    return await readMayhemImage(tmp, app.getAppPath(), true);
   } finally {
     try {
       fs.unlinkSync(tmp);
@@ -410,9 +386,9 @@ async function readScreenText(): Promise<ScreenRead> {
       owner: undefined,
     };
   }
-  const text = await runWindowsOcrOnFile(png);
+  const parsed = await runWindowsOcrOnFile(png);
   return {
-    parsed: { text, target: null, blackFrame: false, language: null, noTarget: false, fallback: true },
+    parsed: { ...parsed, target: null, cursor: undefined, fallback: true },
     owner: undefined,
   };
 }

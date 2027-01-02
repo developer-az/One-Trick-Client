@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HudStudio } from '../../components/HudStudio';
 import { CHROME_COLOR_PRESETS, normalizeChromeColor } from '../../overlay/chromeTheme';
 import { HudSkinPreview, HudStudioCanvas } from '../../overlay/HudStudioCanvas';
+import { FRAME_FIT_PERCENTAGES, frameFit } from '../../overlay/leagueGeometry';
 import {
   HUD_SKIN_CHOICES,
   HUD_SKIN_CLASS,
@@ -46,6 +47,7 @@ const MODULE_INFO: Record<HudModuleId, { title: string; hint: string }> = {
 };
 
 interface OverlayControls {
+  calibration: OverlayCalibration;
   visible: boolean;
   clickThrough: boolean;
   hudScale: number;
@@ -58,7 +60,9 @@ interface OverlayControls {
 }
 
 function useOverlayControls() {
+  const zero = { dx: 0, dy: 0, dw: 0, dh: 0 };
   const [state, setState] = useState<OverlayControls>(() => ({
+    calibration: { ability: zero, minimap: zero },
     visible: true,
     clickThrough: true,
     hudScale: 20,
@@ -82,6 +86,7 @@ function useOverlayControls() {
         ...s,
         visible: res.visible,
         clickThrough: res.clickThrough,
+        calibration: res.calibration ?? s.calibration,
         hudScale: res.hudScale,
         mapScale: typeof res.mapScale === 'number' ? res.mapScale : s.mapScale,
         chromeColor: res.chromeColor || s.chromeColor,
@@ -92,6 +97,10 @@ function useOverlayControls() {
       }));
     });
     const unsubVis = api.onOverlayVisibilityChanged?.((p) => patch({ visible: p.visible }));
+    const syncFit = () => void api.getOverlayStatus?.().then(res => {
+      if (res?.calibration) patch({ calibration: res.calibration });
+    });
+    window.addEventListener('focus', syncFit);
     const unsubMeta = api.onOverlayMeta?.((payload) => {
       const meta = payload as Partial<{ clickThrough: boolean; hudScale: number; mapScale: number; chromeColor: string; overlayTextScale: number; hudModules: unknown; hudLayout: unknown; hudSkin: unknown }>;
       const next: Partial<OverlayControls> = {};
@@ -109,6 +118,7 @@ function useOverlayControls() {
       patch(next);
     });
     return () => {
+      window.removeEventListener('focus', syncFit);
       if (typeof unsubVis === 'function') unsubVis();
       if (typeof unsubMeta === 'function') unsubMeta();
     };
@@ -123,6 +133,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
   const { champions } = useCatalog();
   const api = window.electronAPI;
   const [appVersion, setAppVersion] = useState('');
+  const [refreshStatus, setRefreshStatus] = useState('');
   useEffect(() => {
     window.electronAPI?.getAppVersion?.().then((v) => setAppVersion(v)).catch(() => undefined);
   }, []);
@@ -154,6 +165,20 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
   const setChrome = (color: string) => {
     patch({ chromeColor: color });
     void api?.setOverlayChromeColor?.(color);
+  };
+
+  const setFit = async (target: keyof OverlayCalibration, fit: number) => {
+    if (!api) {
+      patch({ calibration: { ...state.calibration, [target]: { ...state.calibration[target], fit } } });
+      return;
+    }
+    try {
+      const result = await api.adjustOverlayCalibration(target, 'fit', fit);
+      if (result.success) patch({ calibration: result.calibration });
+      else setRefreshStatus('Could not save frame size.');
+    } catch {
+      setRefreshStatus('Could not save frame size.');
+    }
   };
 
   const setTextScale = (value: number) => {
@@ -282,24 +307,44 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
         <Card>
           <CardHeader
             title="Match League's interface"
-            sub="Use the same values as League's Interface settings so panels line up."
+            sub="New frames start at 200%. The HUD stops short of the map. Use Align frames in a match for fine adjustments."
             action={
               isDesktop ? (
+                <div className="flex flex-wrap gap-2">
+                <button type="button" className="ot-btn ot-btn-sm" disabled={!inGame} title="Align during a live match" onClick={() => void api?.setOverlayAlignMode?.(true)}>
+                  Align frames
+                </button>
                 <button
                   type="button"
                   className="ot-btn ot-btn-sm"
                   onClick={() =>
-                    void api?.syncLeagueScales?.().then((r) => r?.success && patch({ hudScale: r.hudScale, mapScale: r.mapScale }))
+                    void api?.syncLeagueScales?.().then((r) => {
+                      if (r?.success) patch({ hudScale: r.hudScale, mapScale: r.mapScale });
+                      setRefreshStatus(r?.source ? 'Refreshed from League.' : 'Refreshed with saved scales. League settings unavailable.');
+                    }).catch(() => setRefreshStatus('Could not refresh the overlay.'))
                   }
                   title="Read HUD and minimap scale from League's game.cfg"
                 >
-                  Read from League
+                  Refresh overlay
                 </button>
+                </div>
               ) : null
             }
           />
+          <p role="status" className="ot-muted text-sm">{refreshStatus}</p>
           <Slider label="HUD scale" value={state.hudScale} onChange={(v) => setScale('hud', v)} />
           <Slider label="Minimap scale" value={state.mapScale} onChange={(v) => setScale('map', v)} />
+          <div className="flex gap-4 py-2 text-sm">
+            {(['ability', 'minimap'] as const).map(target => (
+              <label key={target} className="flex-1">
+                {target === 'ability' ? 'HUD frame size' : 'Map frame size'}
+                <select className="ot-input mt-1" value={frameFit(state.calibration[target])}
+                  onChange={event => void setFit(target, Number(event.target.value))}>
+                  {FRAME_FIT_PERCENTAGES.map(size => <option key={size} value={size}>{size}%</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
           <label className="block py-2">
             <div className="flex justify-between text-[15px] mb-1.5">
               <span className="font-medium">Overlay text size</span>
@@ -438,6 +483,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
             <div className="text-xs ot-faint uppercase tracking-wide mb-2">Live HUD stage · {HUD_SKIN_LABELS[previewSkin]}</div>
             <div className="hud-studio-wrap">
               <HudStudioCanvas
+                calibration={state.calibration}
                 layout={state.layout}
                 editable={false}
                 chromeColor={state.chromeColor}
@@ -459,6 +505,7 @@ export const OverlayView: React.FC<{ inGame: boolean; summoners: OverlayBotSummo
 
         <div className="lg:col-span-2 ot-studio-embed">
           <HudStudio
+            calibration={state.calibration}
             layout={state.layout}
             onLayoutChange={setLayout}
             chromeColor={state.chromeColor}

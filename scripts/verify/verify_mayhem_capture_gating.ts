@@ -35,6 +35,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   mayhemFallbackCropRect,
+  maskRectInCapture,
   mayhemPanelMaskRect,
   type PhysicalRect,
 } from '../../src/logic/mayhem/captureMask';
@@ -248,6 +249,15 @@ async function main(): Promise<void> {
     const width = 1920;
     const height = 1080;
     const crop = mayhemFallbackCropRect(width, height);
+    for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]]) {
+      const band = mayhemFallbackCropRect(w, h);
+      const mask = mayhemPanelMaskRect({ x: 0, y: 0, width: w, height: h }, 1, 0.85);
+      const local = maskRectInCapture(mask, band);
+      const ratio = band.width * band.height / (w * h);
+      ok(ratio < 0.53 && !!local && local.x + band.x === mask.x && local.y + band.y === mask.y &&
+        local.x + local.width === band.width,
+        `${w}x${h}: mask clipped to band, ${(100 * (1 - ratio)).toFixed(1)}% fewer bitmap pixels copied into JS`);
+    }
     ok(
       crop.x === Math.trunc(width * left) &&
         crop.y === Math.trunc(height * top) &&
@@ -257,6 +267,8 @@ async function main(): Promise<void> {
     );
 
     const ocrSource = fs.readFileSync(path.join('electron', 'mayhem-ocr.ts'), 'utf8');
+    ok(ocrSource.includes('maskFallbackPanel(img.crop(crop)') && ocrSource.includes('readMayhemImage(tmp, app.getAppPath(), true)'),
+      'fallback masks only the returned band and keeps structured OCR evidence');
     ok(
       ocrSource.includes('mayhemFallbackCropRect('),
       'desktopCapturer fallback uses the shared PowerShell offer-band crop'

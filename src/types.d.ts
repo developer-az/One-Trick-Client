@@ -27,6 +27,7 @@ declare global {
     }
 
     interface FrameCalibration {
+        fit?: number;
         dx: number;
         dy: number;
         dw: number;
@@ -276,7 +277,7 @@ declare global {
             getCatalog: () => Promise<{ success: boolean; catalog?: unknown }>;
             refreshCatalog: () => Promise<{ success: boolean; catalog?: unknown }>;
             syncLeagueScales: () => Promise<{ success: boolean; hudScale: number; mapScale: number; source?: string }>;
-            adjustOverlayCalibration: (target: 'ability' | 'minimap', field: 'dx' | 'dy' | 'dw' | 'dh', delta: number) => Promise<{ success: boolean; calibration: OverlayCalibration }>;
+            adjustOverlayCalibration: (target: 'ability' | 'minimap', field: keyof FrameCalibration, delta: number) => Promise<{ success: boolean; calibration: OverlayCalibration }>;
             resetOverlayCalibration: () => Promise<{ success: boolean; calibration: OverlayCalibration }>;
             getOverlayStatus: () => Promise<{
                 success: boolean;

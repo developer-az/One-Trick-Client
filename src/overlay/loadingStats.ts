@@ -7,10 +7,12 @@
  * 10-segment bar reads left (older) to right (latest).
  */
 
+import { ARAM_QUEUE_IDS, MAYHEM_QUEUE_IDS, leagueMode, mayhemVariant } from '../logic/mayhem/mode';
+
 export type LoadingForm = 'W' | 'L';
 
 /** Which slice the numbers came from, so the card can label them honestly. */
-export type LoadingScope = 'ranked' | 'rift' | 'aram' | 'mayhem' | 'aram-family';
+export type LoadingScope = 'ranked' | 'rift' | 'aram' | 'mayhem' | 'aram-family' | 'Classic-ish' | 'Tournament';
 
 export interface LoadingStats {
   /** Games on this champion in the scope below (ranked first, then Rift). */
@@ -44,9 +46,8 @@ export const RANKED_QUEUES = new Set([420, 440]);
 /** Summoner's Rift queues, mirroring electron/match-history's RIFT_QUEUES. */
 export const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490]);
 /** Classic ARAM queues (no augments). */
-export const ARAM_QUEUES = new Set([450, 100]);
-/** ARAM Mayhem queue. */
-export const MAYHEM_QUEUES = new Set([2400]);
+export const ARAM_QUEUES = new Set(ARAM_QUEUE_IDS);
+export const MAYHEM_QUEUES = new Set(MAYHEM_QUEUE_IDS);
 /** Howling Abyss map id. */
 export const HOWLING_ABYSS_MAP_ID = 12;
 /** Below this many Mayhem games the card widens to ARAM & Mayhem. */
@@ -75,7 +76,12 @@ export function computeLoadingStats(
   let scoped: LoadingMatchLike[];
   let scope: LoadingScope;
   const mayhemScope = (): { scoped: LoadingMatchLike[]; scope: LoadingScope } => {
-    const mayhem = onChampion.filter((game) => game.queueId === 2400);
+    const mayhem = onChampion.filter((game) => MAYHEM_QUEUES.has(game.queueId ?? -1));
+    const variant = mayhemVariant(queueId);
+    if (variant) {
+      const sameVariant = mayhem.filter((game) => mayhemVariant(game.queueId) === variant);
+      if (sameVariant.length >= MAYHEM_THIN_GAMES) return { scoped: sameVariant, scope: variant };
+    }
     if (mayhem.length >= MAYHEM_THIN_GAMES) return { scoped: mayhem, scope: 'mayhem' };
     return {
       scoped: onChampion.filter(
@@ -117,6 +123,9 @@ export function computeLoadingStats(
       (game): boolean => typeof game.queueId === 'number' && RANKED_QUEUES.has(game.queueId)
     );
     scope = 'ranked';
+  } else if (leagueMode({ queueId }) && !RIFT_QUEUES.has(queueId)) {
+    // No matching history for a rotating mode: never present Rift stats as Arena, Swarm, etc.
+    return empty;
   } else {
     scoped = onChampion.filter(
       (game): boolean => typeof game.queueId !== 'number' || RIFT_QUEUES.has(game.queueId)
@@ -170,6 +179,9 @@ export function loadingScopeLabel(scope: LoadingScope | null): string {
       return 'ARAM ';
     case 'mayhem':
       return 'Mayhem ';
+    case 'Classic-ish':
+    case 'Tournament':
+      return `Mayhem ${scope} `;
     case 'aram-family':
       return 'ARAM & Mayhem ';
     default:

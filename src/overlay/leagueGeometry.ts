@@ -1,3 +1,12 @@
+export const FRAME_FIT_PERCENTAGES = [50, 75, 100, 125, 150, 175, 200];
+export const DEFAULT_FRAME_FIT = 200;
+
+/** Old saves always contained zeroes. Only nonzero nudges indicate a hand-fitted frame. */
+export function frameFit(cal?: { fit?: number; dx: number; dy: number; dw: number; dh: number }): number {
+  if (cal && typeof cal.fit === 'number' && Number.isFinite(cal.fit)) return Math.max(50, Math.min(200, cal.fit));
+  return cal && (cal.dx || cal.dy || cal.dw || cal.dh) ? 100 : DEFAULT_FRAME_FIT;
+}
+
 export interface LeagueGeometry {
   abilityW: number;
   abilityH: number;
@@ -60,8 +69,8 @@ export function computeLeagueGeometry(opts: {
 
   const s = gameViewH / 1080;
   const g = safeHud / 100;
-  const m = 0.5 + (safeMap / 100) * 1.5;
-  const mapNorm = (m - 0.5) / 1.5;
+  const mapNorm = safeMap / 100;
+  const m = safeMap * 0.03;
 
   const abilityW = Math.round((540 + 460 * g) * s);
   const abilityH = Math.round((88 + 62 * g) * s);

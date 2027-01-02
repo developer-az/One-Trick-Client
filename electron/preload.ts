@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getCatalog: () => ipcRenderer.invoke('catalog-get'),
     refreshCatalog: () => ipcRenderer.invoke('catalog-refresh'),
     syncLeagueScales: () => ipcRenderer.invoke('overlay-sync-league-scales'),
-    adjustOverlayCalibration: (target: 'ability' | 'minimap', field: 'dx' | 'dy' | 'dw' | 'dh', delta: number) =>
+    adjustOverlayCalibration: (target: 'ability' | 'minimap', field: 'dx' | 'dy' | 'dw' | 'dh' | 'fit', delta: number) =>
         ipcRenderer.invoke('overlay-adjust-calibration', target, field, delta),
     resetOverlayCalibration: () => ipcRenderer.invoke('overlay-reset-calibration'),
     getOverlayStatus: () => ipcRenderer.invoke('overlay-get-status'),

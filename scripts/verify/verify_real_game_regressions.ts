@@ -142,8 +142,8 @@ async function main(): Promise<void> {
     );
     ok(detectMayhemMode({ gameMode: 'KIWI', mapName: 'Map12', queueId: null }) === 'mayhem', 'KIWI mode string is mayhem');
     ok(
-      detectMayhemMode({ gameMode: 'ARAM', mapName: 'Map12', queueId: 9999, mapId: 12 }) === 'mayhem',
-      'a known non-ARAM queue on Howling Abyss is mayhem'
+      detectMayhemMode({ gameMode: 'ARAM', mapName: 'Map12', queueId: 9999, mapId: 12 }) === 'mayhem-likely',
+      'an unrecognized queue on Howling Abyss cannot confirm Mayhem'
     );
     ok(
       detectMayhemMode({ gameMode: 'CLASSIC', mapName: 'Map11', queueId: 420, mapId: 11 }) === 'other',

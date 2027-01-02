@@ -1,4 +1,4 @@
-import type { LeagueGeometry } from './leagueGeometry';
+import { frameFit, type LeagueGeometry } from './leagueGeometry';
 
 /**
  * Pure layout for the skin drawn around League's bottom-centre HUD cluster
@@ -47,7 +47,7 @@ export interface GameHudPiece {
   rect: Rect;
 }
 
-type Cal = { dx: number; dy: number; dw: number; dh: number };
+type Cal = { dx: number; dy: number; dw: number; dh: number; fit?: number };
 const ZERO: Cal = { dx: 0, dy: 0, dw: 0, dh: 0 };
 
 export function gameHudSkinRects(input: {
@@ -62,11 +62,22 @@ export function gameHudSkinRects(input: {
   const pad = Math.max(4, Math.round(input.pad ?? 10 * geo.s));
   const gap = Math.max(1, Math.round(input.healthGap ?? 3 * geo.s));
 
-  // Same math as ChromeGameHud's ability frame (left is the centre there, with
-  // translateX(-50%); here it is the true left edge).
-  const width = Math.max(40, geo.abilityW + cal.dw);
-  const height = Math.max(24, geo.abilityH + cal.dh);
+  const mapFit = frameFit(mapCal) / 100;
+  // Reserve at least a fifth of a narrow game view for the centred HUD.
+  const mapLimit = Math.floor(geo.gameViewW * 0.4 - geo.mapPad - pad - 2);
+  const mapSize = Math.min(Math.round(geo.mapSize * mapFit), mapLimit);
+  const mapW = Math.max(60, mapSize + mapCal.dw);
+  const mapH = Math.max(60, mapSize + mapCal.dh);
+  const mapRight = geo.displayRightInset + geo.mapPad - mapCal.dx;
+  const mapBottom = geo.displayBottomInset + geo.mapPad + mapCal.dy;
+  const minimap: Rect = { left: geo.vw - mapRight - mapW, top: geo.vh - mapBottom - mapH, width: mapW, height: mapH };
+
   const centre = geo.offsetX + geo.gameViewW / 2 + cal.dx;
+  // Keep the centred HUD clear of the enlarged map, including the skin gutter.
+  const available = 2 * (Math.min(centre - geo.offsetX, minimap.left - centre) - pad - 2);
+  const fit = Math.min(frameFit(cal) / 100, (available - cal.dw) / Math.max(1, geo.abilityW));
+  const width = Math.max(40, Math.round(geo.abilityW * fit) + cal.dw);
+  const height = Math.max(24, Math.round(geo.abilityH * fit) + cal.dh);
   const bottom = geo.displayBottomInset + geo.abilityBottomPad + cal.dy;
   const ability: Rect = { left: centre - width / 2, top: geo.vh - bottom - height, width, height };
 
@@ -78,12 +89,6 @@ export function gameHudSkinRects(input: {
     width: healthW,
     height: healthH,
   };
-
-  const mapW = Math.max(60, geo.mapSize + mapCal.dw);
-  const mapH = Math.max(60, geo.mapSize + mapCal.dh);
-  const mapRight = geo.displayRightInset + geo.mapPad - mapCal.dx;
-  const mapBottom = geo.displayBottomInset + geo.mapPad + mapCal.dy;
-  const minimap: Rect = { left: geo.vw - mapRight - mapW, top: geo.vh - mapBottom - mapH, width: mapW, height: mapH };
 
   const viewL = geo.offsetX;
   const viewR = geo.offsetX + geo.gameViewW;

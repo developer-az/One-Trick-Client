@@ -65,14 +65,16 @@ import {
   normalizeHudLayout,
   type HudLayout,
 } from './hudLayout';
-import { computeLeagueGeometry } from './leagueGeometry';
+import { computeLeagueGeometry, FRAME_FIT_PERCENTAGES, frameFit } from './leagueGeometry';
 import bundledMayhem from '../data/mayhem/bundle.json';
 import {
   adjustBuildForMayhem,
   championForMayhem,
   isMayhemGame,
   isAramOrMayhem,
-  rankMayhemChoices,
+  mayhemVariant,
+  leagueMode,
+  unknownMayhemAugmentLabel,
 } from '../logic/mayhem';
 import type { MayhemBundle } from '../logic/mayhem/types';
 import { validateMayhemBundle } from '../logic/mayhem/bundleSanitize';
@@ -325,14 +327,20 @@ function emptyCalibration(): FrameCalibration {
 
 function NudgeGroup({
   label,
+  fit,
   onNudge,
 }: {
   label: string;
-  onNudge: (field: 'dx' | 'dy' | 'dw' | 'dh', delta: number) => void;
+  fit: number;
+  onNudge: (field: keyof FrameCalibration, delta: number) => void;
 }) {
   return (
     <div className="hud-nudge-group" title={`Nudge ${label} alignment`}>
       <span className="text-[11px] uppercase tracking-wider opacity-70 mr-1">{label}</span>
+      <select className="bg-zinc-900 text-xs text-white" aria-label={`${label} frame size`} value={fit}
+        onChange={(event) => onNudge('fit', Number(event.target.value))}>
+        {FRAME_FIT_PERCENTAGES.map((size) => <option key={size} value={size}>{size}%</option>)}
+      </select>
       <button type="button" className="hud-nudge-btn" onClick={() => onNudge('dx', -2)}>←</button>
       <button type="button" className="hud-nudge-btn" onClick={() => onNudge('dx', 2)}>→</button>
       <button type="button" className="hud-nudge-btn" onClick={() => onNudge('dy', 2)}>↑</button>
@@ -487,6 +495,9 @@ export const OverlayApp: React.FC = () => {
   const [petPreference, setPetPreference] = useState<PetSettings>(PET_DEFAULTS);
   const [appVersion, setAppVersion] = useState('');
   const compactPanel = !clickThrough && !alignMode;
+  const mode = leagueMode(state);
+  const variant = mayhemVariant(state.queueId) ?? (mode === 'KIWI_JADE' ? 'Classic-ish' : undefined);
+  const specialMode = mode && !['CLASSIC', 'ARAM', 'KIWI', 'KIWI_JADE'].includes(mode);
   const [profileId, setProfileId] = useState<ProfileId>(() =>
     typeof window !== 'undefined' ? loadStoredProfileId() : 'pyke-support'
   );
@@ -972,11 +983,15 @@ export const OverlayApp: React.FC = () => {
     return [];
   }, [state.mayhemOfferIds, state.mayhemAugmentWindow, state.mayhemVerification, latchedMayhemOffers]);
 
-  const mayhemRanked = useMemo(() => {
-    if (!mayhemChampion || (!inMayhem && !inAram) || !displayMayhemOfferIds.length) return [];
-    const owned = state.mayhemOwnedIds || [];
-    return rankMayhemChoices(mayhemChampion, owned, displayMayhemOfferIds, mayhemBundle);
-  }, [displayMayhemOfferIds, state.mayhemOwnedIds, mayhemChampion, inMayhem, inAram, mayhemBundle]);
+  const mayhemCards = useMemo(() => displayMayhemOfferIds.map(augmentId => {
+    const card = mayhemBundle.augments.find(aug => aug.id === augmentId);
+    return {
+      augmentId,
+      name: card?.name ?? (unknownMayhemAugmentLabel(augmentId) || augmentId),
+      rarity: card?.rarity,
+      tags: card?.tags,
+    };
+  }), [displayMayhemOfferIds, mayhemBundle]);
 
   /** Named augments already taken this match, for the panel's "have" line. */
   const mayhemOwned = useMemo(() => {
@@ -1075,7 +1090,7 @@ export const OverlayApp: React.FC = () => {
       .catch((error) => console.error('Unable to change align mode:', error));
   };
 
-  const nudge = (target: 'ability' | 'minimap', field: 'dx' | 'dy' | 'dw' | 'dh', delta: number) => {
+  const nudge = (target: 'ability' | 'minimap', field: keyof FrameCalibration, delta: number) => {
     void window.electronAPI?.adjustOverlayCalibration?.(target, field, delta)
       .then((res) => {
         if (res?.success && res.calibration) setCalibration(res.calibration);
@@ -1134,6 +1149,7 @@ export const OverlayApp: React.FC = () => {
     if (!state.inGame || !slot) return false;
     if (!lockedSlot) return true;
     if (slotStickers.length > 0) return true;
+    if (specialMode) return hudModules.frames;
     const liveName = (state.localPlayer?.championName || '').toLowerCase().replace(/[^a-z]/g, '');
     const mismatch = !!liveName && liveName !== profile.championId.toLowerCase().replace(/[^a-z]/g, '');
     const sumsModuleOn =
@@ -1219,8 +1235,8 @@ export const OverlayApp: React.FC = () => {
           name: decision.targetName ?? decision.buy.name,
           cost: decision.buy.cost,
           kind: 'buy-full',
-          status: 'Buy now',
-          title: buyOrder?.bootsVsItem.reason || `${decision.targetName}: buy now.`,
+          status: 'Affordable',
+          title: decision.targetName ?? decision.buy.name,
         };
       }
       if (decision.action === 'buy-component' && decision.buy) {
@@ -1264,15 +1280,15 @@ export const OverlayApp: React.FC = () => {
           <span
             className="hud-buy-next"
             data-buy-step={0}
-            title={buyOrder?.bootsVsItem.reason || `BUY NEXT: ${buyNow.name} (${fmtG(buyNow.cost)}g)`}
+            title={`${buyNow.name} (${fmtG(buyNow.cost)}g)`}
           >
             <ItemIcon
               itemId={buyNow.id}
-              alt={`BUY NEXT: ${buyNow.name}`}
+              alt={buyNow.name}
               size={22}
               className="hud-buy-icon is-next"
             />
-            <span className="hud-buy-next-tag">BUY NEXT</span>
+            <span className="hud-buy-next-tag">IN BUDGET</span>
           </span>
         ) : null}
         {queueIcons.map((step) => (
@@ -1605,7 +1621,7 @@ export const OverlayApp: React.FC = () => {
   const hudReport = [
     `phase=${state.loading ? 'loading' : state.inGame ? 'live' : 'idle'}`,
     `slot=${slot ? `${slot.id}/${slot.mode}` : 'none'}`,
-    `mode=${inMayhem ? 'mayhem' : inAram ? 'aram' : 'rift'}`,
+    `mode=${specialMode ? mode : inMayhem ? 'mayhem' : inAram ? 'aram' : 'rift'}`,
     `content=${slotHasContent ? 1 : 0}`,
     `handoffHidden=${hudHiddenForHandoff ? 1 : 0}`,
     `frames=${hudModules.frames ? 1 : 0}`,
@@ -1752,8 +1768,8 @@ export const OverlayApp: React.FC = () => {
         >
           Lock overlay
         </button>
-        <NudgeGroup label="Ability" onNudge={(field, delta) => nudge('ability', field, delta)} />
-        <NudgeGroup label="Map" onNudge={(field, delta) => nudge('minimap', field, delta)} />
+        <NudgeGroup label="Ability" fit={frameFit(calibration.ability)} onNudge={(field, delta) => nudge('ability', field, delta)} />
+        <NudgeGroup label="Map" fit={frameFit(calibration.minimap)} onNudge={(field, delta) => nudge('minimap', field, delta)} />
         <button type="button" onClick={handleResetCalibration} className="hud-nudge-btn" title="Reset alignment marks to default">
           Reset fit
         </button>
@@ -1765,8 +1781,9 @@ export const OverlayApp: React.FC = () => {
         >
           Sync LoL
         </button>
-        <span className="px-1 text-[11px] tracking-wider opacity-50">
-          Match filled boxes to your League HUD / minimap
+        <span className="px-1 text-[11px] tracking-wider text-zinc-300">
+          {gameGeo.refW}×{gameGeo.refH} · HUD size is limited by space beside the map.
+          {gameGeo.offsetX > 2 || gameGeo.offsetY > 2 ? ` · Letterbox ${gameGeo.offsetX}×${gameGeo.offsetY}` : ''}
         </span>
       </div>
       )}
@@ -1774,6 +1791,7 @@ export const OverlayApp: React.FC = () => {
       {!compactPanel && !collapsed && (
         <>
           <OverlayStickers stickers={slotStickers} geo={paintGeo} />
+          {!specialMode && <>
           {showSumsRail && (
           <div
             className="hud-overlay-scale hud-overlay-scale--left"
@@ -1851,8 +1869,9 @@ export const OverlayApp: React.FC = () => {
             <OverlayChromePanel>
               <div className="relative z-10 px-2 py-1.5">
                 <OverlayMayhemPanel
+                  pickHint={variant}
                   championName={mayhemChampion?.name || state.localPlayer?.championName || 'You'}
-                  ranked={mayhemRanked}
+                  ranked={mayhemCards}
                   owned={mayhemOwned}
                   mode="roll"
                   verification={state.mayhemVerification}
@@ -1876,6 +1895,7 @@ export const OverlayApp: React.FC = () => {
               onCollapse={handleCollapse}
             />
           )}
+          </>}
         </>
       )}
 
@@ -1931,7 +1951,7 @@ export const OverlayApp: React.FC = () => {
             </div>
           </div>
 
-          {!collapsed && (
+          {!collapsed && !specialMode && (
             <div className="relative z-10 px-2 py-1.5 space-y-1 min-w-0">
               {!profileMatchesLocal ? (
                 <div className="hud-chrome-cue hud-chrome-cue--warn !text-[12px] !py-1">
@@ -1940,8 +1960,9 @@ export const OverlayApp: React.FC = () => {
               ) : null}
               {showMayhem ? (
                 <OverlayMayhemPanel
+                  pickHint={variant}
                   championName={mayhemChampion?.name || state.localPlayer?.championName || 'You'}
-                  ranked={mayhemRanked}
+                  ranked={mayhemCards}
                   owned={mayhemOwned}
                   mode="roll"
                   verification={state.mayhemVerification}

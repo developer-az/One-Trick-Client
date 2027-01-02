@@ -20,9 +20,9 @@
 
 import {
   ARAM_QUEUE_IDS,
+  ARAM_SPECIAL_QUEUE_IDS,
   MAYHEM_QUEUE_IDS,
   detectMayhemMode,
-  isAramMap,
   isMayhemMode,
   type MayhemMode,
   type MayhemModeSignals,
@@ -226,11 +226,7 @@ export function createMayhemMonitorState(): MayhemMonitorState {
  * Classic ARAM (450/100) is never a discovery candidate: it has no augments.
  */
 export function isUnknownQueueAram(signals: MayhemModeSignals): boolean {
-  const mode = (signals.gameMode || '').toUpperCase();
-  const map = (signals.mapName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const aramMap =
-    mode.includes('ARAM') || map.includes('howling') || map === 'map12' || signals.mapId === 12;
-  if (!aramMap) return false;
+  if (detectMayhemMode(signals) === 'other') return false;
   const queue = signals.queueId;
   if (typeof queue !== 'number' || !Number.isFinite(queue)) return true;
   return !MAYHEM_QUEUE_IDS.includes(queue) && !ARAM_QUEUE_IDS.includes(queue);
@@ -238,7 +234,7 @@ export function isUnknownQueueAram(signals: MayhemModeSignals): boolean {
 
 /**
  * An ARAM-family match the bounded discovery path may observe: Howling Abyss
- * or an ARAM `gameMode`, whatever the queue id says.
+ * or an ARAM `gameMode`, excluding known non-augment special queues.
  *
  * Real Mayhem can report classic ARAM queues (450/100) even though it has
  * augments, so the queue id cannot veto capture. Discovery still only runs
@@ -246,8 +242,8 @@ export function isUnknownQueueAram(signals: MayhemModeSignals): boolean {
  * itself.
  */
 export function isMayhemDiscoverySignals(signals: MayhemModeSignals): boolean {
-  const mode = (signals.gameMode || '').toUpperCase();
-  return mode.includes('ARAM') || isAramMap(signals.mapName, signals.mapId);
+  if (ARAM_SPECIAL_QUEUE_IDS.includes(signals.queueId ?? -1)) return false;
+  return detectMayhemMode(signals) !== 'other';
 }
 
 /**
@@ -367,7 +363,7 @@ export function mayhemMonitorMode(
   state: MayhemMonitorState,
   signals: MayhemModeSignals
 ): MayhemMode {
-  if (state.discovery.latched) return 'mayhem';
+  if (state.discovery.latched && isMayhemDiscoverySignals(signals)) return 'mayhem';
   // Display ids (which may be `unknown:` placeholders) only raise the
   // `augmentOffersDetected` hint: they are not proof of Mayhem mode. Only the
   // known-`frameIds` latch above proves the match, so placeholders never latch
@@ -636,7 +632,7 @@ export function mayhemAutoOcrWanted(input: {
   return input.level >= lastLevel || input.hudVisible;
 }
 
-/** Highest augment level the champion level has reached (3/7/11/15), else null. */
+/** Highest augment level the champion level has reached (spawn/7/11/15), else null. */
 export function mayhemAugmentLevelEdge(level: number): number | null {
   let edge: number | null = null;
   for (const pickLevel of MAYHEM_AUGMENT_LEVELS) {

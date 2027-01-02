@@ -3,6 +3,7 @@ import { userDataDir } from './paths';
 import fs from 'fs';
 import path from 'path';
 import { readLeagueHudScales } from './league-settings';
+import { DEFAULT_FRAME_FIT, frameFit } from '../src/overlay/leagueGeometry';
 import { overlayWindowFaults, overlayWindowWanted } from './overlay-bounds';
 import { overlayLog } from './overlay-log';
 import { lockedBoundsDrift } from './focus-safety';
@@ -45,6 +46,7 @@ export type { HudModuleId, HudModules } from '../src/overlay/hudModules';
 export type { HudSkinChoice, HudSkinSettings } from '../src/overlay/hudSkins';
 
 export interface FrameCalibration {
+    fit?: number;
     dx: number;
     dy: number;
     dw: number;
@@ -57,8 +59,8 @@ export interface OverlayCalibration {
 }
 
 const DEFAULT_CALIBRATION: OverlayCalibration = {
-    ability: { dx: 0, dy: 0, dw: 0, dh: 0 },
-    minimap: { dx: 0, dy: 0, dw: 0, dh: 0 },
+    ability: { dx: 0, dy: 0, dw: 0, dh: 0, fit: DEFAULT_FRAME_FIT },
+    minimap: { dx: 0, dy: 0, dw: 0, dh: 0, fit: DEFAULT_FRAME_FIT },
 };
 
 let overlayWin: BrowserWindow | null = null;
@@ -696,7 +698,8 @@ function normalizeFrameCalibration(value: unknown): FrameCalibration | null {
     if (!value || typeof value !== 'object') return null;
     const v = value as Record<string, unknown>;
     const nums = ['dx', 'dy', 'dw', 'dh'].map((k) => (Number.isFinite(v[k]) ? Number(v[k]) : 0));
-    return { dx: nums[0], dy: nums[1], dw: nums[2], dh: nums[3] };
+    const frame = { dx: nums[0], dy: nums[1], dw: nums[2], dh: nums[3], fit: typeof v.fit === 'number' ? v.fit : undefined };
+    return { ...frame, fit: frameFit(frame) };
 }
 let interactiveBounds: Electron.Rectangle | null = null;
 
@@ -1037,19 +1040,11 @@ export function syncScalesFromLeague(): {
         } catch {
             // ignore
         }
-        if (clickThrough && !alignMode) {
-            applyLockedBounds();
-        }
-        broadcastOverlayMeta();
-        return {
-            hudScale,
-            mapScale,
-            source: league.source,
-            gameWidth,
-            gameHeight,
-        };
     }
-    return { hudScale, mapScale, gameWidth, gameHeight };
+    if (alignMode) applyFullscreenBounds();
+    else if (clickThrough) applyLockedBounds();
+    broadcastOverlayMeta();
+    return { hudScale, mapScale, source: league?.source, gameWidth, gameHeight };
 }
 
 const workspacePinned = new WeakSet<BrowserWindow>();
@@ -1786,15 +1781,17 @@ export function getCalibration(): OverlayCalibration {
     return calibration;
 }
 
-/** Nudge one dimension (dx/dy/dw/dh) of a frame (ability/minimap) by a pixel delta. Persists + broadcasts. */
+/** Fit is an absolute percentage; fine adjustments are pixel deltas. */
 export function adjustCalibration(
     target: 'ability' | 'minimap',
     field: keyof FrameCalibration,
     delta: number
 ): OverlayCalibration {
-    if (!Number.isFinite(delta)) return calibration;
-    const current = calibration[target][field];
-    const next = Math.max(-400, Math.min(400, current + delta));
+    if (!Number.isFinite(delta) || (target !== 'ability' && target !== 'minimap') ||
+        !['dx', 'dy', 'dw', 'dh', 'fit'].includes(field)) return calibration;
+    const next = field === 'fit'
+        ? Math.max(50, Math.min(200, delta))
+        : Math.max(-400, Math.min(400, calibration[target][field] + delta));
     calibration = {
         ...calibration,
         [target]: { ...calibration[target], [field]: next },
@@ -1806,8 +1803,8 @@ export function adjustCalibration(
 
 export function resetCalibration(): OverlayCalibration {
     calibration = {
-        ability: { dx: 0, dy: 0, dw: 0, dh: 0 },
-        minimap: { dx: 0, dy: 0, dw: 0, dh: 0 },
+        ability: { ...DEFAULT_CALIBRATION.ability },
+        minimap: { ...DEFAULT_CALIBRATION.minimap },
     };
     saveSettings();
     broadcastOverlayMeta();
@@ -1965,6 +1962,8 @@ interface OverlayUpdatePayload {
 function slimForMainWindow(payload: OverlayUpdatePayload): OverlayUpdatePayload {
     return {
         inGame: payload.inGame,
+        queueId: payload.queueId,
+        gameMode: payload.gameMode,
         loading: payload.loading,
         gameTime: payload.gameTime,
         trustedGameTime: payload.trustedGameTime,

@@ -13,7 +13,7 @@ import './game-hud-skin.css';
  * frames must be positioned inside the rendered game rect — not the raw window.
  *
  * GlobalScale ~0–1 → hudScale 0–100.
- * MinimapScale ~0.5–2.0 → mapScale 0–100 via 0.5 + (slider/100)*1.5.
+ * MinimapScale 0–3 → mapScale 0–100 (see league-settings.ts).
  */
 function useLeagueGeometry(
   hudScale: number,
@@ -161,19 +161,10 @@ export const ChromeGameHud: React.FC<{
 }) => {
   const geo = useLeagueGeometry(hudScale, mapScale, gameWidth, gameHeight);
   const color = normalizeChromeColor(chromeColor);
-  const abilityCal = calibration?.ability ?? { dx: 0, dy: 0, dw: 0, dh: 0 };
-  const mapCal = calibration?.minimap ?? { dx: 0, dy: 0, dw: 0, dh: 0 };
 
   if (!enabled) return null;
 
-  const abilityWidth = Math.max(40, geo.abilityW + abilityCal.dw);
-  const abilityHeight = Math.max(24, geo.abilityH + abilityCal.dh);
-  const mapW = Math.max(60, geo.mapSize + mapCal.dw);
-  const mapH = Math.max(60, geo.mapSize + mapCal.dh);
-
-  const abilityBottom = geo.displayBottomInset + geo.abilityBottomPad + abilityCal.dy;
-  const mapBottom = geo.displayBottomInset + geo.mapPad + mapCal.dy;
-  const mapRight = geo.displayRightInset + geo.mapPad - mapCal.dx;
+  const { ability, minimap } = gameHudSkinRects({ geo, calibration });
 
   return (
     <div className="chrome-game-hud" aria-hidden style={{ ['--chrome-frame-color' as string]: color }}>
@@ -192,13 +183,7 @@ export const ChromeGameHud: React.FC<{
 
       <div
         className={`chrome-frame-box chrome-frame-ability ${showGuides ? 'chrome-frame-guide' : 'chrome-frame-skinned'}`}
-        style={{
-          left: geo.offsetX + geo.gameViewW / 2 + abilityCal.dx,
-          bottom: abilityBottom,
-          width: abilityWidth,
-          height: abilityHeight,
-          transform: 'translateX(-50%)',
-        }}
+        style={ability}
       >
         {/* Live: the skin below replaces the calibration marks; this box stays
             as the transparent anchor the handoff check measures. */}
@@ -213,7 +198,7 @@ export const ChromeGameHud: React.FC<{
           <span className="chrome-frame-label">
             Ability HUD
             <br />
-            {abilityWidth}×{abilityHeight} · HUD {geo.safeHud}
+            {ability.width}×{ability.height} · HUD {geo.safeHud}
           </span>
         )}
       </div>
@@ -222,12 +207,7 @@ export const ChromeGameHud: React.FC<{
 
       <div
         className={`chrome-frame-box chrome-frame-map ${showGuides ? 'chrome-frame-guide chrome-frame-guide-map' : 'chrome-frame-live'}`}
-        style={{
-          right: mapRight,
-          bottom: mapBottom,
-          width: mapW,
-          height: mapH,
-        }}
+        style={minimap}
       >
         <div className="chrome-frame-inner chrome-frame-inner--map" />
         <CornerBrackets color={color} armLength={Math.max(16, Math.round(20 * geo.s))} />
@@ -236,18 +216,11 @@ export const ChromeGameHud: React.FC<{
           <span className="chrome-frame-label">
             Minimap
             <br />
-            {mapW}×{mapH} · Map {geo.safeMap}
+            {minimap.width}×{minimap.height} · Map {geo.safeMap}
           </span>
         )}
       </div>
 
-      {showGuides && (
-        <div className="chrome-align-banner">
-          Align frames to League HUD + minimap · Sync LoL first · Nudge until edges match
-          {` · game ${geo.refW}×${geo.refH}`}
-          {geo.offsetX > 2 || geo.offsetY > 2 ? ` · letterbox ${geo.offsetX}×${geo.offsetY}` : ''}
-        </div>
-      )}
     </div>
   );
 };

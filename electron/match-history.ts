@@ -2,6 +2,7 @@ import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { ensureLCUConnected, makeLCURequest } from './lcu-connector';
+import { ARAM_QUEUE_IDS, MAYHEM_QUEUE_IDS } from '../src/logic/mayhem/mode';
 
 /**
  * Your own recent matches from the League client (no Riot API key needed).
@@ -66,7 +67,7 @@ interface RawGame {
 /** Summoner's Rift queues: draft, ranked solo/flex, blind, quickplay, swiftplay. */
 export const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490]);
 /** Classic ARAM and ARAM Mayhem queues. */
-export const ARAM_HISTORY_QUEUES = new Set([450, 100, 2400]);
+export const ARAM_HISTORY_QUEUES = new Set([...ARAM_QUEUE_IDS, ...MAYHEM_QUEUE_IDS]);
 /** Howling Abyss map id — catches Mayhem queues the client has not named yet. */
 export const HOWLING_ABYSS_MAP_ID = 12;
 /** Games shorter than this were remakes. */
